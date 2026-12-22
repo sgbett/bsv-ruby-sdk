@@ -15,7 +15,7 @@ group :development, :test do
   gem 'simplecov', require: false
   gem 'simplecov-cobertura', require: false
   gem 'yard'
-  gem 'yard-markdown', '~> 0.10.0'
+  gem 'yard-markdown', '~> 0.11.0'
 
   gem 'benchmark-ips'
   gem 'prime'
