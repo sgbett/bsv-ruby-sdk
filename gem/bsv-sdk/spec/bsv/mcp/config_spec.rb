@@ -118,7 +118,10 @@ RSpec.describe BSV::MCP::Config do
       'a fragment' => ['https://arc.example.com/#frag', /query or fragment/],
       'template braces' => ['https://arc.example.com/{network}', /template braces/],
       'a /v1 path' => ['https://arc.example.com/v1', %r{leave out the /v1}],
-      'a /v1/ path' => ['https://arc.example.com/api/v1/', %r{leave out the /v1}]
+      'a /v1/ path' => ['https://arc.example.com/api/v1/', %r{leave out the /v1}],
+      'a /V1 path' => ['https://arc.example.com/V1', %r{leave out the /v1}],
+      'a /v1// path' => ['https://arc.example.com/v1//', %r{leave out the /v1}],
+      'a path ending in /V1/' => ['https://arc.example.com/api/V1/', %r{leave out the /v1}]
     }.each do |description, (url, message)|
       it "refuses #{description}" do
         with_env('BSV_ARC_URL' => url) do
@@ -131,6 +134,10 @@ RSpec.describe BSV::MCP::Config do
       end
     end
 
+    it 'leaves a longer path that merely starts with /v1 alone' do
+      expect(config_error(arc_url: 'https://arc.example.com/v1/tx')).to be_nil
+    end
+
     it 'refuses an http URL when a key is set' do
       error = config_error(arc_url: 'http://arc.example.com', arc_api_key: 'secret')
       expect(error.message).to eq('BSV_ARC_URL must use https when BSV_ARC_API_KEY is set')
@@ -138,6 +145,34 @@ RSpec.describe BSV::MCP::Config do
 
     it 'leaves no cause that quotes the URL' do
       expect(config_error(arc_url: 'https://exa mple.com/secret-path').cause).to be_nil
+    end
+  end
+
+  describe 'a BSV_ARC_API_KEY that is refused' do
+    ["k3y\ns3cret", 'k3y s3cret', "k3y\u00e9", "k3y\ts3cret", "k3y\u0000s3cret", "k3y\u200bs3cret"].each do |key|
+      it "refuses #{key.inspect}, and never repeats it" do
+        error = config_error(arc_url: 'https://arc.example.com', arc_api_key: key)
+
+        expect(error.message).to eq('BSV_ARC_API_KEY must hold only printable ASCII characters, without spaces')
+      end
+    end
+
+    it 'accepts a key once the whitespace around it is trimmed' do
+      expect(described_class.new(arc_api_key: "  k3y-s3cret\n").arc_api_key).to eq('k3y-s3cret')
+    end
+  end
+
+  describe 'a setting that is not valid UTF-8' do
+    {
+      'BSV_NETWORK' => "\xFFmain",
+      'BSV_ARC_URL' => "https://arc.example.com/\xFF",
+      'BSV_ARC_API_KEY' => "k3y\xFF"
+    }.each do |variable, value|
+      it "stops with an error naming #{variable}, not a backtrace" do
+        with_env(variable => value.dup.force_encoding(Encoding::UTF_8)) do
+          expect { described_class.new }.to raise_error(described_class::Error, "#{variable} must be valid UTF-8 text")
+        end
+      end
     end
   end
 

@@ -113,10 +113,18 @@ module BSV
         def self.clean_service_text(text, secret = nil)
           return if text.nil?
 
-          cleaned = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?').gsub(/[[:cntrl:]]/, ' ')
-          cleaned = cleaned.gsub(secret, '[redacted]') if secret
+          cleaned = utf8(text).gsub(/[[:cntrl:]]/, ' ')
+          cleaned = cleaned.gsub(utf8(secret), '[redacted]') if secret && !secret.to_s.empty?
           cleaned.length > MAX_SERVICE_TEXT ? "#{cleaned[0, MAX_SERVICE_TEXT]}..." : cleaned
         end
+
+        # Always valid UTF-8, whatever the encoding it came in, so that the
+        # string operations after it cannot raise on a mismatch.
+        # @api private
+        def self.utf8(value)
+          value.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?')
+        end
+        private_class_method :utf8
 
         # @api private
         def self.build_response(payload, error:)

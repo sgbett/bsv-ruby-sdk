@@ -28,6 +28,13 @@ RSpec.describe 'bin/bsv-mcp' do
     end
   end
 
+  it 'answers invalid UTF-8 in a setting with the one line, not a backtrace' do
+    stdout, stderr, status = run_program('BSV_NETWORK' => "\xFFmain".dup.force_encoding(Encoding::BINARY))
+
+    expect([stdout, status.exitstatus]).to eq(['', 1])
+    expect(stderr).to eq("bsv-mcp: BSV_NETWORK must be valid UTF-8 text\n")
+  end
+
   it 'never prints the value of a setting it refuses' do
     _stdout, stderr, = run_program('BSV_ARC_URL' => 'https://u:hunter2@arc.example.com')
 

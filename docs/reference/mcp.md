@@ -62,8 +62,8 @@ The server reads three environment variables at startup. A setting it cannot use
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BSV_NETWORK` | `mainnet` | `mainnet`, `testnet`, `main` or `test`, in any case. Unset means mainnet; a blank or unknown value stops the server, since a blank may be a `testnet` that failed to fill in |
-| `BSV_ARC_URL` | *(none)* | An ARC endpoint for broadcasting. An absolute `http` or `https` URL with a host; leave out the `/v1` path, which is added for you. Refused: a login, a query, a fragment, template braces, a trailing `/v1`. A blank value counts as unset |
-| `BSV_ARC_API_KEY` | *(none)* | Bearer token for `BSV_ARC_URL`, sent only there. It needs an `https` URL. Set without `BSV_ARC_URL`, it is not used, and the server says so on stderr. A blank value counts as unset |
+| `BSV_ARC_URL` | *(none)* | An ARC endpoint for broadcasting. An absolute `http` or `https` URL with a host; leave out the `/v1` path, which is added for you. Refused: a login, a query, a fragment, template braces, a trailing `/v1` (in any case, with or without trailing slashes). A blank value counts as unset |
+| `BSV_ARC_API_KEY` | *(none)* | Bearer token for `BSV_ARC_URL`, sent only there. It needs an `https` URL. Printable ASCII without spaces, once surrounding whitespace is trimmed; anything else stops the server, which never shows the value. Set without `BSV_ARC_URL`, it is not used, and the server says so on stderr. A blank value counts as unset |
 
 Surrounding whitespace is removed from all three. The key is hidden from the configuration's `inspect` and `pp`, and removed from any broadcaster text shown in an error.
 

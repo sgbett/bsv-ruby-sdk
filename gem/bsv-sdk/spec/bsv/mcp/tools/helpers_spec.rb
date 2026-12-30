@@ -81,6 +81,15 @@ RSpec.describe BSV::MCP::Tools::Helpers do
       expect(cleaned).not_to match(/[[:cntrl:]]/)
     end
 
+    it 'cannot raise, whatever the encodings of the text and the secret' do
+      texts = ["caf\xE9".b, "caf\u00e9", "caf\xFF".dup.force_encoding(Encoding::UTF_8), 'abc'.encode('UTF-16LE'), 42]
+      secrets = ["s\xE9".b, "s\u00e9", "s\xFF".dup.force_encoding(Encoding::UTF_8), 'abc'.encode('UTF-16LE'), '']
+
+      texts.product(secrets).each do |text, secret|
+        expect { described_class.clean_service_text(text, secret) }.not_to raise_error
+      end
+    end
+
     it 'shortens long text' do
       expect(described_class.clean_service_text('x' * 1_000).length).to be <= described_class::MAX_SERVICE_TEXT + 3
     end

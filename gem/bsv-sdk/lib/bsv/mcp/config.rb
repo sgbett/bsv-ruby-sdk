@@ -34,9 +34,9 @@ module BSV
 
       # @raise [Error] when a setting is not usable
       def initialize(network: nil, arc_url: nil, arc_api_key: nil)
-        @network = resolve_network(network || ENV.fetch('BSV_NETWORK', nil))
-        @arc_api_key = presence(arc_api_key || ENV.fetch('BSV_ARC_API_KEY', nil))
-        @arc_url = resolve_arc_url(presence(arc_url || ENV.fetch('BSV_ARC_URL', nil)), @arc_api_key)
+        @network = resolve_network(text(network || ENV.fetch('BSV_NETWORK', nil), 'BSV_NETWORK'))
+        @arc_api_key = resolve_arc_api_key(presence(arc_api_key || ENV.fetch('BSV_ARC_API_KEY', nil), 'BSV_ARC_API_KEY'))
+        @arc_url = resolve_arc_url(presence(arc_url || ENV.fetch('BSV_ARC_URL', nil), 'BSV_ARC_URL'), @arc_api_key)
         freeze
       end
 
@@ -56,9 +56,29 @@ module BSV
 
       private
 
-      def presence(value)
-        stripped = value&.strip
+      # The setting as a String, refused when it is not valid text: +strip+ and
+      # the comparisons after it raise on invalid UTF-8, with a backtrace.
+      def text(value, name)
+        return if value.nil?
+
+        string = value.to_s
+        raise Error, "#{name} must be valid UTF-8 text" unless string.valid_encoding?
+
+        string
+      end
+
+      def presence(value, name)
+        stripped = text(value, name)&.strip
         stripped.freeze unless stripped.nil? || stripped.empty?
+      end
+
+      # The key goes into an Authorization header, so a newline or a space in
+      # it would break every request after the payment was already sent.
+      def resolve_arc_api_key(key)
+        return if key.nil?
+        return key if key.match?(/\A[\x21-\x7e]+\z/)
+
+        raise Error, 'BSV_ARC_API_KEY must hold only printable ASCII characters, without spaces'
       end
 
       def resolve_network(value)
@@ -85,7 +105,7 @@ module BSV
         return 'must be an absolute http or https URL with a host' unless uri.is_a?(URI::HTTP) && uri.host.to_s != ''
         return 'must not contain a login' if uri.userinfo
         return 'must not contain a query or fragment' if uri.query || uri.fragment
-        return 'must leave out the /v1 path, which is added for you' if uri.path.chomp('/').end_with?('/v1')
+        return 'must leave out the /v1 path, which is added for you' if uri.path.match?(%r{/v1/*\z}i)
 
         'must use https when BSV_ARC_API_KEY is set' if api_key && uri.scheme != 'https'
       end
