@@ -44,7 +44,8 @@ module BSV
               description: 'Network to query. Overrides the server default.'
             }
           },
-          required: ['txid']
+          required: ['txid'],
+          additionalProperties: false
         )
 
         def self.call(txid:, network: nil, server_context: nil)

@@ -79,7 +79,8 @@ module BSV
               description: 'Network to broadcast on. Overrides the server default.'
             }
           },
-          required: %w[wif to_address satoshis]
+          required: %w[wif to_address satoshis],
+          additionalProperties: false
         )
 
         # Minimum output value to avoid dust rejection.
