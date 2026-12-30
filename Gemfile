@@ -10,7 +10,7 @@ gemspec path: 'gem/bsv-attest'
 group :development, :test do
   gem 'rake'
   gem 'rspec'
-  gem 'rubocop', '~> 1.92.0'
+  gem 'rubocop', '~> 1.93.0'
   gem 'rubocop-rspec', '~> 3.10.0'
   gem 'simplecov', require: false
   gem 'simplecov-cobertura', require: false
