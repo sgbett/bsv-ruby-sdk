@@ -6,6 +6,9 @@
 # multiple CI matrix jobs hit WoC simultaneously. CI sets this on a
 # single Ruby version.
 #
+# Also needs WOC_API_KEY, and skips without it. CI sets WOC_API_KEY_REQUIRED on
+# this repository's own runs, where a missing key fails instead.
+#
 # Run locally: BSV_INTEGRATION=true WOC_API_KEY=... bundle exec rspec --tag integration
 #
 # These tests use well-known, immutable BSV reference data so assertions
