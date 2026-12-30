@@ -38,18 +38,16 @@ jobs:
       - uses: actions/checkout@v7
 
       # YARD generation — uses the SDK root Gemfile.
-      # Both setup-ruby steps pin Ruby to '3.4.2' exactly to match
-      # docs/Gemfile.lock's RUBY VERSION pin. The floating '3.4' would
-      # drift on patch releases and trigger a Bundler warning (or
-      # refusal) when the installed Ruby differs from the lockfile pin.
-      # Splitting Ruby versions between the two steps also breaks
-      # `bundle exec rake docs:*` because the rake command resolves
-      # through the root Gemfile, whose gems were installed under the
-      # first setup-ruby's Ruby version.
+      # '3.4', not an exact patch release: ubuntu-latest moves to images
+      # that have no prebuilt binary for older ones (#926). Bundler accepts
+      # a patch release other than docs/Gemfile.lock's RUBY VERSION.
+      # Both setup-ruby steps need the same version, because
+      # `bundle exec rake docs:*` resolves through the root Gemfile, whose
+      # gems were installed under the first step's Ruby.
       - name: Set up Ruby (YARD)
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.4.2'
+          ruby-version: '3.4'
           bundler-cache: true
 
       - name: Generate YARD markdown
@@ -59,7 +57,7 @@ jobs:
       - name: Set up Ruby (Jekyll)
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.4.2'
+          ruby-version: '3.4'
           working-directory: docs
           bundler-cache: true
 
