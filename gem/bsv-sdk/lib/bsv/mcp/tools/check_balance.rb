@@ -44,7 +44,8 @@ module BSV
           properties: {
             address_or_wif: {
               type: 'string',
-              description: 'BSV P2PKH address or WIF private key to check.'
+              description: 'BSV P2PKH address or WIF private key to check.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             network: {
               type: 'string',
@@ -58,7 +59,7 @@ module BSV
 
         def self.call(address_or_wif:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
-          address = resolve_address(address_or_wif, net_sym)
+          address = InputChecks.address_or_wif(address_or_wif, net_sym, field: 'address_or_wif')
 
           provider = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = provider.call(:get_utxos_all, address)
@@ -87,19 +88,9 @@ module BSV
           }
 
           Helpers.success_response(result)
-        rescue ArgumentError => e
+        rescue InputChecks::InvalidInput => e
           Helpers.error_response(e.message)
         end
-
-        # Resolve a WIF key or address string to a P2PKH address.
-        # @api private
-        def self.resolve_address(address_or_wif, net_sym)
-          key = BSV::Primitives::PrivateKey.from_wif(address_or_wif)
-          key.public_key.address(network: net_sym)
-        rescue ArgumentError
-          address_or_wif
-        end
-        private_class_method :resolve_address
       end
     end
   end

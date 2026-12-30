@@ -35,6 +35,8 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
   end
 
   let(:address) { '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa' }
+  let(:key) { BSV::Primitives::PrivateKey.from_hex('01' * 32) }
+  let(:testnet_address) { key.public_key.address(network: :testnet) }
 
   def stub_woc(code, body, network: :mainnet)
     http = mock_http_class.new(code, body)
@@ -91,7 +93,7 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
       it 'passes testnet to the provider' do
         stub_woc(200, '[]', network: :testnet)
 
-        result = JSON.parse(tool.call(address: address, network: 'testnet', server_context: config).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: testnet_address, network: 'testnet', server_context: config).content.first.text, symbolize_names: true)
         expect(result[:network]).to eq('testnet')
       end
     end
@@ -100,20 +102,61 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
       before { stub_woc(404, 'Address not found') }
 
       it 'returns an error response' do
-        response = tool.call(address: 'invalid', server_context: config)
+        response = tool.call(address: address, server_context: config)
         expect(response.error?).to be true
       end
 
       it 'includes the error message' do
-        result = JSON.parse(tool.call(address: 'invalid', server_context: config).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: address, server_context: config).content.first.text, symbolize_names: true)
         expect(result[:error]).to be_a(String)
         expect(result[:error]).not_to be_empty
       end
 
       it 'includes the HTTP status code in the error message' do
-        result = JSON.parse(tool.call(address: 'invalid', server_context: config).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: address, server_context: config).content.first.text, symbolize_names: true)
         expect(result[:error]).to include('404')
       end
+    end
+  end
+
+  describe '.call with an address that is refused' do
+    let!(:recorder) { record_requests([{ host: 'api.whatsonchain.com', body: '[]' }]) }
+    let(:hash) { BSV::Primitives::Digest.hash160('recipient') }
+
+    def encoded(prefix)
+      BSV::Primitives::Base58.check_encode(hash, prefix: prefix.b)
+    end
+
+    {
+      'a WIF' => lambda(&:to_wif),
+      'a testnet address on a mainnet call' => ->(key) { key.public_key.address(network: :testnet) },
+      'a P2SH address' => ->(_key) { BSV::Primitives::Base58.check_encode('r' * 20, prefix: "\x05".b) },
+      'an address with a path in it' => ->(_key) { '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa/../../x' },
+      'an address with a non-ASCII character' => ->(key) { "#{key.public_key.address[0..-2]}\u00e9" },
+      'a string that is far too long' => ->(_key) { '1' * 5_000 }
+    }.each do |label, build|
+      it "refuses #{label} without a request" do
+        input = build.call(key)
+
+        expect_refused(tool.call(address: input, server_context: config), input, recorder)
+      end
+    end
+
+    it 'refuses an address with a wrong checksum' do
+      broken = address.dup
+      broken[-1] = broken[-1] == '2' ? '3' : '2'
+
+      expect_refused(tool.call(address: broken, server_context: config), broken, recorder)
+    end
+
+    it 'refuses a mainnet address on a testnet call' do
+      expect_refused(tool.call(address: address, network: 'testnet', server_context: config), address, recorder)
+    end
+
+    it 'looks up an address for the call\'s network' do
+      tool.call(address: testnet_address, network: 'testnet', server_context: config)
+
+      expect(recorder.requests.map(&:path)).to eq(["/v1/bsv/test/address/#{testnet_address}/unspent/all"])
     end
   end
 end

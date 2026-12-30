@@ -35,6 +35,8 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
   end
 
   let(:address) { '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa' }
+  let(:key) { BSV::Primitives::PrivateKey.from_hex('01' * 32) }
+  let(:testnet_address) { key.public_key.address(network: :testnet) }
 
   def stub_woc(code, body, network: :mainnet)
     http = mock_http_class.new(code, body)
@@ -117,7 +119,7 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
     before { stub_woc(200, utxo_response_body, network: :testnet) }
 
     it 'reports testnet in the result' do
-      result = JSON.parse(tool.call(address_or_wif: address, network: 'testnet', server_context: config).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: testnet_address, network: 'testnet', server_context: config).content.first.text, symbolize_names: true)
       expect(result[:network]).to eq('testnet')
     end
   end
@@ -132,6 +134,67 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
     it 'includes the error message' do
       result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:error]).not_to be_nil
+    end
+  end
+
+  describe '.call with input that is refused' do
+    let!(:recorder) { record_requests([{ host: 'api.whatsonchain.com', body: '[]' }]) }
+    let(:wif) { key.to_wif }
+    let(:testnet_wif) { key.to_wif(network: :testnet) }
+
+    def broken(text)
+      mistyped = text.dup
+      mistyped[-1] = mistyped[-1] == '2' ? '3' : '2'
+      mistyped
+    end
+
+    it 'refuses a WIF with one mistyped character, rather than treating it as an address' do
+      input = "#{wif[0..-2]}0"
+
+      expect_refused(tool.call(address_or_wif: input, server_context: config), input, recorder)
+    end
+
+    it 'refuses a WIF with a wrong checksum' do
+      input = broken(wif)
+
+      expect_refused(tool.call(address_or_wif: input, server_context: config), input, recorder)
+    end
+
+    it 'refuses a testnet WIF on a mainnet call' do
+      expect_refused(tool.call(address_or_wif: testnet_wif, server_context: config), testnet_wif, recorder)
+    end
+
+    it 'refuses a mainnet WIF on a testnet call' do
+      expect_refused(tool.call(address_or_wif: wif, network: 'testnet', server_context: config), wif, recorder)
+    end
+
+    it 'refuses a testnet address on a mainnet call' do
+      expect_refused(tool.call(address_or_wif: testnet_address, server_context: config), testnet_address, recorder)
+    end
+
+    it 'refuses a P2SH address' do
+      p2sh = BSV::Primitives::Base58.check_encode('r' * 20, prefix: "\x05".b)
+
+      expect_refused(tool.call(address_or_wif: p2sh, server_context: config), p2sh, recorder)
+    end
+
+    it 'refuses an address with a path in it' do
+      input = "#{address}/../../x"
+
+      expect_refused(tool.call(address_or_wif: input, server_context: config), input, recorder)
+    end
+
+    it 'refuses input that is far too long, or not a string' do
+      long = '1' * 5_000
+
+      expect_refused(tool.call(address_or_wif: long, server_context: config), long, recorder)
+      expect_refused(tool.call(address_or_wif: nil, server_context: config), 'nil', recorder)
+    end
+
+    it 'looks up the address of a WIF for the call\'s network' do
+      tool.call(address_or_wif: testnet_wif, network: 'testnet', server_context: config)
+
+      expect(recorder.requests.map(&:path)).to eq(["/v1/bsv/test/address/#{testnet_address}/unspent/all"])
     end
   end
 end

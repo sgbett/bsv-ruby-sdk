@@ -50,6 +50,7 @@ module BSV
 
         def self.call(txid:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
+          InputChecks.dtxid_hex(txid, field: 'txid')
           provider = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           fetch_result = provider.call(:get_tx, txid)
 
@@ -68,7 +69,7 @@ module BSV
           }.merge(Helpers.transaction_to_h(tx))
 
           Helpers.success_response(result)
-        rescue ArgumentError => e
+        rescue InputChecks::InvalidInput => e
           Helpers.error_response(e.message)
         end
       end

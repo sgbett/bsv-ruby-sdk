@@ -41,6 +41,16 @@ module BSV
           hash
         end
 
+        # @param value [Object] the P2PKH address a client sent
+        # @param network [Symbol] :mainnet or :testnet
+        # @param field [String] the parameter's name, for the message
+        # @return [String] +value+, once it is known to be an address for +network+
+        # @raise [InvalidInput] unless it is one
+        def self.address(value, network, field:)
+          address_hash(value, network, field: field)
+          value
+        end
+
         # @param value [Object] the WIF a client sent
         # @param network [Symbol] :mainnet or :testnet
         # @param field [String] the parameter's name, for the message
@@ -51,6 +61,31 @@ module BSV
           raise InvalidInput, "#{field} is not a valid #{network} WIF private key" unless key
 
           key
+        end
+
+        # @param value [Object] a P2PKH address or WIF a client sent
+        # @param network [Symbol] :mainnet or :testnet
+        # @param field [String] the parameter's name, for the message
+        # @return [String] the address, derived from the key when +value+ is a WIF
+        # @raise [InvalidInput] unless +value+ is one or the other, for +network+
+        def self.address_or_wif(value, network, field:)
+          decoded = decode(value)
+          return value if p2pkh_hash(decoded, network)
+
+          key = wif_key(decoded, value, network)
+          raise InvalidInput, "#{field} is not a valid #{network} P2PKH address or WIF private key" unless key
+
+          key.public_key.address(network: network)
+        end
+
+        # @param value [Object] the transaction ID a client sent
+        # @param field [String] the parameter's name, for the message
+        # @return [String] +value+, as 64 characters of display-order hex
+        # @raise [InvalidInput] unless +value+ is one
+        def self.dtxid_hex(value, field:)
+          BSV::Primitives::Hex.validate_dtxid_hex!(value)
+        rescue ArgumentError
+          raise InvalidInput, "#{field} is not a 64-character hex transaction ID"
         end
 
         # The decoded version byte and payload, or nil for anything that is not

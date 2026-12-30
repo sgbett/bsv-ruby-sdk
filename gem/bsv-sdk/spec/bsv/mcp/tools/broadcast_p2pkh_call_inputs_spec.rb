@@ -13,15 +13,6 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call' do
     BSV::Primitives::Base58.check_encode(hash, prefix: prefix)
   end
 
-  # Nothing of the input may come back, whichever way a client reads the error.
-  def expect_refused(response, input)
-    expect(response.error?).to be(true)
-    expect(recorder.requests).to be_empty
-    shown = [response.content.first.text, response.structured_content.to_json].join
-    fragments = input.to_s.scan(/.{1,8}/)
-    expect(fragments.reject { |fragment| fragment.strip.empty? }.select { |fragment| shown.include?(fragment) }).to be_empty
-  end
-
   {
     'a mainnet P2SH address' => "\x05",
     'a testnet P2SH address' => "\xc4",
@@ -31,32 +22,32 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call' do
     it "refuses #{label} as the recipient" do
       address = address_with(prefix.b)
 
-      expect_refused(pay(10_000, recipient: address), address)
+      expect_refused(pay(10_000, recipient: address), address, recorder)
     end
   end
 
   it 'refuses a mainnet address on a testnet call' do
-    expect_refused(pay(10_000, recipient: recipient_address, network: 'testnet', wif: testnet_wif), recipient_address)
+    expect_refused(pay(10_000, recipient: recipient_address, network: 'testnet', wif: testnet_wif), recipient_address, recorder)
   end
 
   it 'refuses a testnet WIF on a mainnet call' do
-    expect_refused(pay(10_000, wif: testnet_wif), testnet_wif)
+    expect_refused(pay(10_000, wif: testnet_wif), testnet_wif, recorder)
   end
 
   it 'refuses a mainnet WIF on a testnet call' do
-    expect_refused(pay(10_000, recipient: testnet_address, network: 'testnet'), wif)
+    expect_refused(pay(10_000, recipient: testnet_address, network: 'testnet'), wif, recorder)
   end
 
   it 'refuses a recipient hash that is one byte too long' do
     address = address_with("\x00".b, "#{recipient_hash}\x00".b)
 
-    expect_refused(pay(10_000, recipient: address), address)
+    expect_refused(pay(10_000, recipient: address), address, recorder)
   end
 
   it 'refuses a recipient hash that is one byte too short' do
     address = address_with("\x00".b, recipient_hash[0, 19])
 
-    expect_refused(pay(10_000, recipient: address), address)
+    expect_refused(pay(10_000, recipient: address), address, recorder)
   end
 
   # Script.p2pkh_lock takes any 20-byte string for a raw hash, so a recipient
@@ -64,59 +55,59 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call' do
   it 'refuses a twenty-character recipient that is not an address' do
     twenty = 'x' * 20
 
-    expect_refused(pay(10_000, recipient: twenty), twenty)
+    expect_refused(pay(10_000, recipient: twenty), twenty, recorder)
   end
 
   it 'refuses a WIF given as the recipient' do
-    expect_refused(pay(10_000, recipient: wif), wif)
+    expect_refused(pay(10_000, recipient: wif), wif, recorder)
   end
 
   it 'refuses an address given as the WIF' do
-    expect_refused(pay(10_000, wif: recipient_address), recipient_address)
+    expect_refused(pay(10_000, wif: recipient_address), recipient_address, recorder)
   end
 
   it 'refuses a recipient with a wrong checksum' do
     address = recipient_address.dup
     address[-1] = address[-1] == '2' ? '3' : '2'
 
-    expect_refused(pay(10_000, recipient: address), address)
+    expect_refused(pay(10_000, recipient: address), address, recorder)
   end
 
   it 'refuses a WIF with a wrong checksum' do
     broken = wif.dup
     broken[-1] = broken[-1] == '2' ? '3' : '2'
 
-    expect_refused(pay(10_000, wif: broken), broken)
+    expect_refused(pay(10_000, wif: broken), broken, recorder)
   end
 
   it 'refuses a non-ASCII character in the recipient' do
     address = "#{recipient_address[0..-2]}é"
 
-    expect_refused(pay(10_000, recipient: address), address)
+    expect_refused(pay(10_000, recipient: address), address, recorder)
   end
 
   it 'refuses a non-ASCII character in the WIF' do
     broken = "#{wif[0..-2]}é"
 
-    expect_refused(pay(10_000, wif: broken), broken)
+    expect_refused(pay(10_000, wif: broken), broken, recorder)
   end
 
   it 'refuses over-long input without decoding it' do
     long = '1' * 5_000
     allow(BSV::Primitives::Base58).to receive(:decode).and_call_original
 
-    expect_refused(pay(10_000, recipient: long), long)
+    expect_refused(pay(10_000, recipient: long), long, recorder)
     expect(BSV::Primitives::Base58).not_to have_received(:decode).with(long)
   end
 
   it 'refuses input that is not a string' do
-    expect_refused(pay(10_000, wif: nil), 'nil')
+    expect_refused(pay(10_000, wif: nil), 'nil', recorder)
   end
 
   it 'refuses a key that is out of range' do
     zero_key = BSV::Primitives::Base58.check_encode(("\x00".b * 32) + "\x01".b, prefix: "\x80".b)
 
-    expect_refused(pay(10_000, wif: zero_key), zero_key)
+    expect_refused(pay(10_000, wif: zero_key), zero_key, recorder)
   end
 
   it 'gives the same fixed text however the input is wrong' do

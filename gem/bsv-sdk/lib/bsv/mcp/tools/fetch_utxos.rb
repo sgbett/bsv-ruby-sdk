@@ -37,7 +37,8 @@ module BSV
           properties: {
             address: {
               type: 'string',
-              description: 'BSV P2PKH address to look up.'
+              description: 'BSV P2PKH address to look up.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             network: {
               type: 'string',
@@ -51,6 +52,7 @@ module BSV
 
         def self.call(address:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
+          InputChecks.address(address, net_sym, field: 'address')
           provider = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = provider.call(:get_utxos_all, address)
 
@@ -75,6 +77,8 @@ module BSV
           }
 
           Helpers.success_response(result)
+        rescue InputChecks::InvalidInput => e
+          Helpers.error_response(e.message)
         end
       end
     end

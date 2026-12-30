@@ -101,18 +101,18 @@ RSpec.describe 'BSV::MCP::Tools::FetchTx' do
       before { stub_woc(404, 'Transaction not found') }
 
       it 'returns an error response' do
-        response = tool.call(txid: 'unknowntxid', server_context: config)
+        response = tool.call(txid: txid, server_context: config)
         expect(response.error?).to be true
       end
 
       it 'includes the error message' do
-        result = JSON.parse(tool.call(txid: 'unknowntxid', server_context: config).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(txid: txid, server_context: config).content.first.text, symbolize_names: true)
         expect(result[:error]).to be_a(String)
         expect(result[:error]).not_to be_empty
       end
 
       it 'includes the HTTP status code in the error message' do
-        result = JSON.parse(tool.call(txid: 'unknowntxid', server_context: config).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(txid: txid, server_context: config).content.first.text, symbolize_names: true)
         expect(result[:error]).to include('404')
       end
     end
@@ -124,6 +124,35 @@ RSpec.describe 'BSV::MCP::Tools::FetchTx' do
         result = JSON.parse(tool.call(txid: txid, network: 'testnet', server_context: config).content.first.text, symbolize_names: true)
         expect(result[:network]).to eq('testnet')
       end
+    end
+  end
+
+  describe '.call with a txid that is refused' do
+    let!(:recorder) { record_requests([{ host: 'api.whatsonchain.com', body: raw_tx_hex }]) }
+
+    [
+      'unknowntxid',
+      "#{'a' * 63}z",
+      "#{'a' * 63}/",
+      '../../address/1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa/unspent',
+      "#{'a' * 63}\u00e9",
+      "#{'a' * 64}\n",
+      '',
+      '1' * 5_000
+    ].each do |input|
+      it "refuses #{input[0, 20].inspect} without a request" do
+        expect_refused(tool.call(txid: input, server_context: config), input, recorder)
+      end
+    end
+
+    it 'refuses a txid that is not a string' do
+      expect_refused(tool.call(txid: nil, server_context: config), 'nil', recorder)
+    end
+
+    it 'asks about a txid that is 64 hex characters' do
+      tool.call(txid: txid, server_context: config)
+
+      expect(recorder.requests.map(&:path)).to eq(["/v1/bsv/main/tx/#{txid}/hex"])
     end
   end
 end
