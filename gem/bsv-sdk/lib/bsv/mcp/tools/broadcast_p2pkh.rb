@@ -204,14 +204,17 @@ module BSV
         end
         private_class_method :p2pkh_lock_for
 
-        # Build an ARC protocol instance using server config when available.
+        # Chooses the broadcaster, and is the only place that hands out the
+        # API key: the +BSV_ARC_URL+ endpoint, for a call on +BSV_NETWORK+,
+        # gets it. Any other call goes to the GorillaPool default for its
+        # network, which takes no key and must never see one.
         # @api private
         def self.build_arc(net_sym, server_context)
-          testnet = net_sym == :testnet
-          opts = {}
-          opts[:api_key] = server_context[:arc_api_key] if server_context.is_a?(Hash) && server_context[:arc_api_key]
-          provider = BSV::Network::Providers::GorillaPool.default(testnet: testnet, **opts)
-          provider.protocol_for(:broadcast)
+          if server_context&.arc_url && net_sym.to_s == server_context.network
+            return BSV::Network::Protocols::ARC.new(base_url: server_context.arc_url, api_key: server_context.arc_api_key)
+          end
+
+          BSV::Network::Providers::GorillaPool.default(testnet: net_sym == :testnet).protocol_for(:broadcast)
         end
         private_class_method :build_arc
       end

@@ -9,7 +9,8 @@ module BSV
     #
     # Logging goes to $stderr only; $stdout is the MCP protocol channel.
     module Server
-      # Builds the MCP::Server instance with the given config.
+      # Builds the MCP::Server instance with the given config. The tools
+      # receive the config as their +server_context+.
       #
       # @param config [BSV::MCP::Config] network and ARC configuration
       # @return [::MCP::Server]
@@ -20,7 +21,8 @@ module BSV
           name: 'bsv-sdk',
           version: BSV::VERSION,
           instructions: server_instructions(config),
-          tools: registered_tools
+          tools: registered_tools,
+          server_context: config
         )
       end
 

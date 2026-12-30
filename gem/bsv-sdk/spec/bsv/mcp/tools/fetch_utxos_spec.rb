@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
   subject(:tool) { BSV::MCP::Tools::FetchUtxos }
 
+  let(:config) { BSV::MCP::Config.new }
+
   let(:mock_http_class) do
     Class.new do
       include FakeHttpResponse
@@ -45,23 +47,23 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
       before { stub_woc(200, utxo_response_body) }
 
       it 'returns an MCP::Tool::Response' do
-        response = tool.call(address: address)
+        response = tool.call(address: address, server_context: config)
         expect(response).to be_a(MCP::Tool::Response)
       end
 
       it 'is not an error response' do
-        response = tool.call(address: address)
+        response = tool.call(address: address, server_context: config)
         expect(response.error?).to be false
       end
 
       it 'returns an array of UTXOs' do
-        result = JSON.parse(tool.call(address: address).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: address, server_context: config).content.first.text, symbolize_names: true)
         expect(result[:utxos]).to be_an(Array)
         expect(result[:utxos].length).to eq(2)
       end
 
       it 'maps UTXO fields correctly' do
-        result = JSON.parse(tool.call(address: address).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: address, server_context: config).content.first.text, symbolize_names: true)
         first = result[:utxos].first
         expect(first[:tx_hash]).to eq('aabb1122')
         expect(first[:tx_pos]).to eq(0)
@@ -70,17 +72,17 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
       end
 
       it 'includes the address in the result' do
-        result = JSON.parse(tool.call(address: address).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: address, server_context: config).content.first.text, symbolize_names: true)
         expect(result[:address]).to eq(address)
       end
 
       it 'includes the network in the result' do
-        result = JSON.parse(tool.call(address: address).content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: address, server_context: config).content.first.text, symbolize_names: true)
         expect(result[:network]).to eq('mainnet')
       end
 
       it 'includes structured_content' do
-        response = tool.call(address: address)
+        response = tool.call(address: address, server_context: config)
         expect(response.structured_content[:utxos]).to be_an(Array)
       end
     end
@@ -89,7 +91,7 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
       it 'passes testnet to the provider' do
         stub_woc(200, '[]', network: :testnet)
 
-        result = JSON.parse(tool.call(address: address, network: 'testnet').content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: address, network: 'testnet', server_context: config).content.first.text, symbolize_names: true)
         expect(result[:network]).to eq('testnet')
       end
     end
@@ -98,18 +100,18 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
       before { stub_woc(404, 'Address not found') }
 
       it 'returns an error response' do
-        response = tool.call(address: 'invalid')
+        response = tool.call(address: 'invalid', server_context: config)
         expect(response.error?).to be true
       end
 
       it 'includes the error message' do
-        result = JSON.parse(tool.call(address: 'invalid').content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: 'invalid', server_context: config).content.first.text, symbolize_names: true)
         expect(result[:error]).to be_a(String)
         expect(result[:error]).not_to be_empty
       end
 
       it 'includes the HTTP status code in the error message' do
-        result = JSON.parse(tool.call(address: 'invalid').content.first.text, symbolize_names: true)
+        result = JSON.parse(tool.call(address: 'invalid', server_context: config).content.first.text, symbolize_names: true)
         expect(result[:error]).to include('404')
       end
     end

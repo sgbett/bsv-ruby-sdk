@@ -8,14 +8,18 @@ module BSV
         # Resolve a network string to the SDK symbol (:mainnet or :testnet).
         #
         # Checks the per-call +network_arg+ first, then falls back to the
-        # server-level config in +server_context+, then defaults to :mainnet.
+        # server's {Config}. A call with neither raises: there is no safe
+        # network to assume when funds may move.
         #
         # @param network_arg [String, nil] per-call override ('mainnet'/'testnet')
-        # @param server_context [Hash, nil] server context with :bsv_network key
+        # @param server_context [Config, MCP::ServerContext, nil] the server's
+        #   settings; +mcp+ wraps the {Config} in a ServerContext that forwards to it
         # @return [Symbol] :mainnet or :testnet
+        # @raise [ArgumentError] when neither a network nor a context is given
         def self.resolve_network_sym(network_arg, server_context)
-          net = network_arg
-          net = server_context[:bsv_network] if net.nil? && server_context.is_a?(Hash) && server_context[:bsv_network]
+          net = network_arg || server_context&.network
+          raise ArgumentError, 'no network given and no server settings to take one from' if net.nil?
+
           net == 'testnet' ? :testnet : :mainnet
         end
 

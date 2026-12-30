@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'pp'
 
 RSpec.describe BSV::MCP::Server do
   let(:config) { BSV::MCP::Config.new }
@@ -28,6 +29,26 @@ RSpec.describe BSV::MCP::Server do
       tool_names = server.tools.keys
       expect(tool_names).to include('generate_key', 'decode_tx', 'fetch_utxos', 'fetch_tx',
                                     'check_balance', 'broadcast_p2pkh')
+    end
+
+    it 'hands the config to the tools as their context' do
+      expect(server.server_context).to be(config)
+    end
+
+    context 'with an ARC key' do
+      let(:config) { BSV::MCP::Config.new(arc_url: 'https://arc.example.com', arc_api_key: 'k3y-s3cret') }
+
+      it 'does not show the key in inspect' do
+        expect(server.inspect).not_to include('k3y-s3cret')
+      end
+
+      it 'does not show the key in pp' do
+        expect(server.pretty_inspect).not_to include('k3y-s3cret')
+      end
+
+      it 'does not put the key in the instructions' do
+        expect(server.instructions).not_to include('k3y-s3cret')
+      end
     end
 
     it 'uses Config.new when no config is given' do

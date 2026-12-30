@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
   subject(:tool) { BSV::MCP::Tools::CheckBalance }
 
+  let(:config) { BSV::MCP::Config.new }
+
   let(:mock_http_class) do
     Class.new do
       include FakeHttpResponse
@@ -44,42 +46,42 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
     before { stub_woc(200, utxo_response_body) }
 
     it 'returns an MCP::Tool::Response' do
-      expect(tool.call(address_or_wif: address)).to be_a(MCP::Tool::Response)
+      expect(tool.call(address_or_wif: address, server_context: config)).to be_a(MCP::Tool::Response)
     end
 
     it 'is not an error response' do
-      expect(tool.call(address_or_wif: address).error?).to be false
+      expect(tool.call(address_or_wif: address, server_context: config).error?).to be false
     end
 
     it 'returns the correct balance' do
-      result = JSON.parse(tool.call(address_or_wif: address).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:balance_satoshis]).to eq(150_000)
     end
 
     it 'returns the correct utxo_count' do
-      result = JSON.parse(tool.call(address_or_wif: address).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:utxo_count]).to eq(2)
     end
 
     it 'returns the address' do
-      result = JSON.parse(tool.call(address_or_wif: address).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:address]).to eq(address)
     end
 
     it 'returns the network' do
-      result = JSON.parse(tool.call(address_or_wif: address).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:network]).to eq('mainnet')
     end
 
     it 'returns utxo details' do
-      result = JSON.parse(tool.call(address_or_wif: address).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       first = result[:utxos].first
       expect(first[:tx_hash]).to eq('aabb1122')
       expect(first[:satoshis]).to eq(100_000)
     end
 
     it 'includes structured_content' do
-      response = tool.call(address_or_wif: address)
+      response = tool.call(address_or_wif: address, server_context: config)
       expect(response.structured_content[:balance_satoshis]).to eq(150_000)
     end
   end
@@ -91,12 +93,12 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
     before { stub_woc(200, utxo_response_body) }
 
     it 'derives the address from the WIF and returns it' do
-      result = JSON.parse(tool.call(address_or_wif: private_key.to_wif).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: private_key.to_wif, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:address]).to eq(derived_address)
     end
 
     it 'returns the correct balance' do
-      result = JSON.parse(tool.call(address_or_wif: private_key.to_wif).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: private_key.to_wif, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:balance_satoshis]).to eq(150_000)
     end
   end
@@ -105,7 +107,7 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
     before { stub_woc(200, '[]') }
 
     it 'returns zero balance' do
-      result = JSON.parse(tool.call(address_or_wif: address).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:balance_satoshis]).to eq(0)
       expect(result[:utxo_count]).to eq(0)
     end
@@ -115,7 +117,7 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
     before { stub_woc(200, utxo_response_body, network: :testnet) }
 
     it 'reports testnet in the result' do
-      result = JSON.parse(tool.call(address_or_wif: address, network: 'testnet').content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, network: 'testnet', server_context: config).content.first.text, symbolize_names: true)
       expect(result[:network]).to eq('testnet')
     end
   end
@@ -124,11 +126,11 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
     before { stub_woc(404, 'Not found') }
 
     it 'returns an error response' do
-      expect(tool.call(address_or_wif: address).error?).to be true
+      expect(tool.call(address_or_wif: address, server_context: config).error?).to be true
     end
 
     it 'includes the error message' do
-      result = JSON.parse(tool.call(address_or_wif: address).content.first.text, symbolize_names: true)
+      result = JSON.parse(tool.call(address_or_wif: address, server_context: config).content.first.text, symbolize_names: true)
       expect(result[:error]).not_to be_nil
     end
   end
