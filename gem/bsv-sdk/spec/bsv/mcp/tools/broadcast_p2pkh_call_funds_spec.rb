@@ -183,6 +183,14 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call funds' do
       end
     end
 
+    it 'refuses it on a direct call even when a coin is large enough to cover it' do
+      amount = BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS + 1
+      payment = pay_from(amount + 1_000_000, satoshis: amount)
+
+      expect_nothing_sent(payment)
+      expect(error_text(payment.response)).to include('Insufficient funds')
+    end
+
     it 'puts the maximum in the schema' do
       amount = described_class.input_schema.to_h[:properties][:satoshis]
 

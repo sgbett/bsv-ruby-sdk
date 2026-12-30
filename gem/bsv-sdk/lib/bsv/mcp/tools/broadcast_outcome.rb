@@ -66,17 +66,19 @@ module BSV
           classify_status(reply, data)
         end
 
-        # A 4xx is a refusal unless its code, or a +txStatus+ or orphan marker
-        # in its body, says the transaction may be on its way.
+        # A 4xx is a refusal only when nothing in the reply contradicts it: the
+        # code is not one of {NOT_A_REFUSAL_CODES}, there is no orphan marker,
+        # and +txStatus+ is empty or an outright refusal. Any other status,
+        # recognised or not, padded or not, means it may be on its way.
         # @api private
         def self.classify_client_error(reply, data, code)
           tx_status = data['txStatus'].to_s.b.upcase
-          answer = "the broadcaster answered HTTP #{code}"
-          return not_known(answer, reply.message) if NOT_A_REFUSAL_CODES.include?(code)
-          return not_known("#{answer} but the status can still change", "txStatus #{tx_status}") if unsettled?(tx_status, data['extraInfo'])
-          return not_known("#{answer} but reported an accepted txStatus", "txStatus #{tx_status}") if ACCEPTED_STATUSES.include?(tx_status)
+          refusing_status = tx_status.empty? || REJECTED_STATUSES.include?(tx_status)
+          contradicted = NOT_A_REFUSAL_CODES.include?(code) || orphan_marked?(tx_status, data['extraInfo']) || !refusing_status
+          return rejected(reply.message) unless contradicted
 
-          rejected(reply.message)
+          not_known("the broadcaster answered HTTP #{code}, which does not clearly refuse the payment",
+                    tx_status.empty? ? reply.message : "txStatus #{tx_status}")
         end
         private_class_method :classify_client_error
 
@@ -97,11 +99,16 @@ module BSV
         # a status that can still change. It wins over an accepted +txStatus+.
         # @api private
         def self.unsettled?(tx_status, extra_info)
-          marker = BSV::Network::Protocols::ARC::ORPHAN_MARKER
-          UNSETTLED_STATUSES.include?(tx_status) ||
-            tx_status.include?(marker) || extra_info.to_s.b.upcase.include?(marker)
+          UNSETTLED_STATUSES.include?(tx_status) || orphan_marked?(tx_status, extra_info)
         end
         private_class_method :unsettled?
+
+        # @api private
+        def self.orphan_marked?(tx_status, extra_info)
+          marker = BSV::Network::Protocols::ARC::ORPHAN_MARKER
+          tx_status.include?(marker) || extra_info.to_s.b.upcase.include?(marker)
+        end
+        private_class_method :orphan_marked?
 
         # @api private
         def self.names_another?(named, txid)

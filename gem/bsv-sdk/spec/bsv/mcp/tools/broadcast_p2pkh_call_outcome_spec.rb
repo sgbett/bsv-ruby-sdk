@@ -148,6 +148,16 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
           end
         end
 
+        ['SOMETHING_NEW', 'PENDING_RETRY', ' REJECTED ', 'REJECTED ', ' INVALID'].each do |status|
+          it "reports a 4xx whose txStatus is #{status.inspect} as not known, since it is not one of the outright refusals" do
+            recorder = network(code: 422, reply: { 'detail' => 'bad script', 'txStatus' => status })
+            response = pay(10_000)
+
+            expect_not_known(response, recorder)
+            expect(error_text(response)).to include('does not clearly refuse')
+          end
+        end
+
         it 'reports a 4xx whose extraInfo holds an orphan marker as not known' do
           recorder = network(code: 422, reply: { 'detail' => 'bad script', 'extraInfo' => 'parent is an orphan' })
 
