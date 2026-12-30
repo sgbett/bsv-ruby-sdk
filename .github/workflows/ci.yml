@@ -38,6 +38,8 @@ jobs:
         env:
           COVERAGE: ${{ matrix.ruby-version == '4.0' && 'true' || '' }}
           BSV_INTEGRATION: ${{ matrix.ruby-version == '4.0' && 'true' || '' }}
+          WOC_API_KEY: ${{ matrix.ruby-version == '4.0' && secrets.WOC_API_KEY || '' }}
+          WOC_API_KEY_REQUIRED: ${{ matrix.ruby-version == '4.0' && !github.event.repository.fork && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && 'true' || '' }}
 
       - name: Upload coverage
         if: matrix.ruby-version == '4.0'

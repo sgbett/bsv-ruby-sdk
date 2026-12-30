@@ -4,9 +4,12 @@
 #
 # Gated on BSV_INTEGRATION env var to avoid rate-limit failures when
 # multiple CI matrix jobs hit WoC simultaneously. CI sets this on a
-# single Ruby version (3.4).
+# single Ruby version.
 #
-# Run locally: BSV_INTEGRATION=true bundle exec rspec --tag integration
+# Also needs WOC_API_KEY, and skips without it. CI sets WOC_API_KEY_REQUIRED on
+# this repository's own runs, where a missing key fails instead.
+#
+# Run locally: BSV_INTEGRATION=true WOC_API_KEY=... bundle exec rspec --tag integration
 #
 # These tests use well-known, immutable BSV reference data so assertions
 # are stable across runs. They prove the SDK can process real WoC responses
@@ -17,9 +20,12 @@ RSpec.describe 'WoCREST integration', :integration do # rubocop:disable RSpec/De
   subject(:protocol) do
     BSV::Network::Protocols::WoCREST.new(
       base_url: 'https://api.whatsonchain.com/v1/bsv/{network}',
-      network: :main
+      network: :main,
+      api_key: api_key
     )
   end
+
+  include_context 'with a WhatsOnChain API key'
 
   # -- Well-known reference data -------------------------------------------------
 
