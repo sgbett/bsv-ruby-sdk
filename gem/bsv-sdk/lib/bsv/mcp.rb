@@ -6,6 +6,9 @@ module BSV
   module MCP
     autoload :Config, 'bsv/mcp/config'
     autoload :Server, 'bsv/mcp/server'
+    autoload :RepeatedKeys, 'bsv/mcp/strict_server'
+    autoload :StrictServer, 'bsv/mcp/strict_server'
+    autoload :StrictStdioTransport, 'bsv/mcp/strict_server'
 
     module Tools
       autoload :Helpers,         'bsv/mcp/tools/helpers'

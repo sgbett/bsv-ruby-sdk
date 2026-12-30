@@ -34,6 +34,9 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
 
   spec.add_dependency 'base64'
+  # The MCP server asks json to refuse a repeated key. Releases before 2.13 ignore
+  # the option, and 2.19.2 fixes CVE-2026-33210 in it.
+  spec.add_dependency 'json', '>= 2.19.2'
   spec.add_dependency 'mcp', '~> 1.15'
   spec.add_dependency 'secp256k1-native', '>= 0.16'
 end

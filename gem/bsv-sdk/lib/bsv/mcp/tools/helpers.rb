@@ -15,12 +15,17 @@ module BSV
         # @param server_context [Config, MCP::ServerContext, nil] the server's
         #   settings; +mcp+ wraps the {Config} in a ServerContext that forwards to it
         # @return [Symbol] :mainnet or :testnet
-        # @raise [ArgumentError] when neither a network nor a context is given
+        # @raise [ArgumentError] when neither a network nor a context is given,
+        #   or the network is anything but 'mainnet' or 'testnet'
         def self.resolve_network_sym(network_arg, server_context)
           net = network_arg || server_context&.network
           raise ArgumentError, 'no network given and no server settings to take one from' if net.nil?
 
-          net == 'testnet' ? :testnet : :mainnet
+          case net
+          when 'mainnet' then :mainnet
+          when 'testnet' then :testnet
+          else raise ArgumentError, "network must be 'mainnet' or 'testnet'"
+          end
         end
 
         # Convert a Transaction to a hash suitable for JSON responses.

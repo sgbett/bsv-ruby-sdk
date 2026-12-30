@@ -13,11 +13,11 @@ module BSV
       # receive the config as their +server_context+.
       #
       # @param config [BSV::MCP::Config] network and ARC configuration
-      # @return [::MCP::Server]
+      # @return [StrictServer]
       def self.build(config = nil)
         config ||= Config.new
 
-        ::MCP::Server.new(
+        StrictServer.new(
           name: 'bsv-sdk',
           version: BSV::VERSION,
           instructions: server_instructions(config),
@@ -51,7 +51,7 @@ module BSV
         warn 'BSV_ARC_API_KEY is set but BSV_ARC_URL is not, so the key is not used' if config.arc_api_key && !config.arc_url
 
         server = build(config)
-        transport = ::MCP::Server::Transports::StdioTransport.new(server)
+        transport = StrictStdioTransport.new(server)
         transport.open
       end
 

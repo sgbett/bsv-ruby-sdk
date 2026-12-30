@@ -13,6 +13,10 @@ RSpec.describe BSV::MCP::Server do
       expect(server).to be_a(MCP::Server)
     end
 
+    it 'returns the server that refuses requests which could run on the wrong network' do
+      expect(server).to be_a(BSV::MCP::StrictServer)
+    end
+
     it 'sets the server name to bsv-sdk' do
       expect(server.name).to eq('bsv-sdk')
     end
@@ -58,9 +62,15 @@ RSpec.describe BSV::MCP::Server do
   end
 
   describe '.start' do
-    let(:transport) { instance_double(MCP::Server::Transports::StdioTransport, open: nil) }
+    let(:transport) { instance_double(BSV::MCP::StrictStdioTransport, open: nil) }
 
-    before { allow(MCP::Server::Transports::StdioTransport).to receive(:new).and_return(transport) }
+    before { allow(BSV::MCP::StrictStdioTransport).to receive(:new).and_return(transport) }
+
+    it 'serves over the stdio transport that checks each frame' do
+      described_class.start(config)
+
+      expect(transport).to have_received(:open)
+    end
 
     it 'warns that a key with no URL is not used' do
       config = BSV::MCP::Config.new(arc_api_key: 'k3y-s3cret')
