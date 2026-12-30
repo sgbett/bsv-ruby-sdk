@@ -70,17 +70,34 @@ module BSV
           }
         end
 
-        # Build a standard MCP error response.
+        # Build a successful MCP response carrying +payload+ as text and as
+        # structured content.
+        #
+        # @param payload [Hash] the tool's result
+        # @return [MCP::Tool::Response]
+        def self.success_response(payload)
+          build_response(payload, error: false)
+        end
+
+        # Build an MCP error response. It carries the message as structured
+        # content, as {success_response} does for a result, so a client reads
+        # it the same way.
         #
         # @param message [String] error description
         # @return [MCP::Tool::Response]
         def self.error_response(message)
-          payload = { error: message }
+          build_response({ error: message }, error: true)
+        end
+
+        # @api private
+        def self.build_response(payload, error:)
           ::MCP::Tool::Response.new(
             [::MCP::Content::Text.new(payload.to_json)],
-            error: true
+            structured_content: payload,
+            error: error
           )
         end
+        private_class_method :build_response
       end
     end
   end

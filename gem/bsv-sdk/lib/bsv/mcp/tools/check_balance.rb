@@ -86,10 +86,7 @@ module BSV
             utxos: utxos.map { |u| Helpers.utxo_to_h(u) }
           }
 
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
+          Helpers.success_response(result)
         rescue ArgumentError => e
           Helpers.error_response(e.message)
         end

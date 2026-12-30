@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'mcp'
-
 module BSV
   module MCP
     # Builds and returns an MCP::Server instance configured for the BSV SDK.

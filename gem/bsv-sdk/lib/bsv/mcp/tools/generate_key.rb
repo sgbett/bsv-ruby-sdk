@@ -52,10 +52,7 @@ module BSV
             network: net_sym.to_s
           }
 
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
+          Helpers.success_response(result)
         end
       end
     end

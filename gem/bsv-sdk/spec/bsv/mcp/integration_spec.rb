@@ -250,6 +250,20 @@ RSpec.describe 'BSV MCP server — protocol integration' do
       expect(payload[:error]).to be_a(String)
       expect(payload[:error]).not_to be_empty
     end
+
+    it 'gives the client the error as structured content' do
+      bad_request = rpc('tools/call', { name: 'decode_tx', arguments: { hex: 'notvalidhex' } }, 2)
+      result = response_to(bad_request)[:result]
+
+      expect(result[:isError]).to be true
+      expect(result[:structuredContent][:error]).to eq(payload_from(response_to(bad_request))[:error])
+    end
+
+    it 'gives the client a result as structured content too' do
+      result = response_to(call_request)[:result]
+
+      expect(result[:structuredContent][:txid]).to eq(expected_txid)
+    end
   end
 
   # ------------------------------------------------------------------

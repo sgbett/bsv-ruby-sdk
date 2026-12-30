@@ -124,10 +124,7 @@ module BSV
             hex: tx.to_hex
           }.compact
 
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
+          Helpers.success_response(result)
         rescue StandardError => e
           # Catch broadly so MCP returns a structured error rather than
           # crashing the tool handler on unexpected exception types
