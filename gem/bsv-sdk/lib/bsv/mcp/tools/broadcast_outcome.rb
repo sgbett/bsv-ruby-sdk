@@ -36,6 +36,11 @@ module BSV
         # checked separately because it may sit in +extraInfo+ too.
         UNSETTLED_STATUSES = %w[DOUBLE_SPEND_ATTEMPTED MINED_IN_STALE_BLOCK].freeze
 
+        # 4xx codes that do not show the payment was refused: 408 and 499 are
+        # timeouts that a gateway in front of the broadcaster can return, and
+        # ARC answers 409 for its catch-all "Generic error".
+        NOT_A_REFUSAL_CODES = [408, 409, 499].freeze
+
         # Read the broadcaster's reply from its HTTP code and +txStatus+ here,
         # in one place, because +Protocols::Arcade+ does not check +txStatus+
         # and +Protocols::ARC+'s message for a rejected 2xx can be "OK".
@@ -55,11 +60,25 @@ module BSV
           code = reply.code.to_i
           return not_known('the reply named a different transaction') if names_another?(data['txid'], txid)
           return not_known('no HTTP reply from the broadcaster') if code.zero?
-          return rejected(reply.message) if (400..499).cover?(code)
+          return classify_client_error(reply, data, code) if (400..499).cover?(code)
           return not_known("the broadcaster answered HTTP #{code}", reply.message) unless (200..299).cover?(code)
 
           classify_status(reply, data)
         end
+
+        # A 4xx is a refusal unless its code, or a +txStatus+ or orphan marker
+        # in its body, says the transaction may be on its way.
+        # @api private
+        def self.classify_client_error(reply, data, code)
+          tx_status = data['txStatus'].to_s.b.upcase
+          answer = "the broadcaster answered HTTP #{code}"
+          return not_known(answer, reply.message) if NOT_A_REFUSAL_CODES.include?(code)
+          return not_known("#{answer} but the status can still change", "txStatus #{tx_status}") if unsettled?(tx_status, data['extraInfo'])
+          return not_known("#{answer} but reported an accepted txStatus", "txStatus #{tx_status}") if ACCEPTED_STATUSES.include?(tx_status)
+
+          rejected(reply.message)
+        end
+        private_class_method :classify_client_error
 
         # @api private
         def self.classify_status(reply, data)

@@ -78,7 +78,7 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
       end
 
       describe 'rejected' do
-        [400, 404, 409, 422, 429].each do |code|
+        [400, 404, 410, 422, 429].each do |code|
           it "reports HTTP #{code} as rejected" do
             recorder = network(code: code, reply: { 'title' => 'transaction rejected', 'detail' => 'bad script', 'reason' => 'bad script' })
             response = pay(10_000)
@@ -86,6 +86,12 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
             expect_error(response, 'rejected', recorder)
             expect(error_text(response)).to include('rejected by the broadcaster', 'bad script')
           end
+        end
+
+        it 'reports a 4xx with a refusing txStatus as rejected' do
+          recorder = network(code: 422, reply: { 'detail' => 'bad script', 'txStatus' => 'REJECTED' })
+
+          expect_error(pay(10_000), 'rejected', recorder)
         end
 
         %w[REJECTED INVALID MALFORMED].each do |status|
@@ -121,6 +127,31 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
             expect_not_known(response, recorder)
             expect(error_text(response)).not_to include('boom')
           end
+        end
+
+        # 408 and 499 are gateway timeouts, and 409 is ARC's catch-all "Generic error".
+        [408, 409, 499].each do |code|
+          it "reports HTTP #{code} as not known, since it does not show the payment was refused" do
+            recorder = network(code: code, reply: { 'title' => 'Generic error', 'detail' => 'something' })
+            response = pay(10_000)
+
+            expect_not_known(response, recorder)
+            expect(error_text(response)).to include("HTTP #{code}")
+          end
+        end
+
+        %w[SEEN_ON_NETWORK RECEIVED DOUBLE_SPEND_ATTEMPTED MINED_IN_STALE_BLOCK SEEN_IN_ORPHAN_MEMPOOL].each do |status|
+          it "reports a 4xx whose body says #{status} as not known" do
+            recorder = network(code: 422, reply: { 'detail' => 'bad script', 'txStatus' => status })
+
+            expect_not_known(pay(10_000), recorder)
+          end
+        end
+
+        it 'reports a 4xx whose extraInfo holds an orphan marker as not known' do
+          recorder = network(code: 422, reply: { 'detail' => 'bad script', 'extraInfo' => 'parent is an orphan' })
+
+          expect_not_known(pay(10_000), recorder)
         end
 
         # ARC lets these change: a double spend can be mined, an orphan can be
