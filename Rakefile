@@ -94,7 +94,13 @@ namespace :docs do # rubocop:disable Metrics/BlockLength
     output_dir = 'docs/reference/api'
     FileUtils.rm_rf(output_dir)
     FileUtils.mkdir_p(output_dir)
-    sh "bundle exec yardoc --plugin markdown --format markdown --output-dir #{output_dir} gem/*/lib/**/*.rb"
+    # yard-markdown copies every Markdown file under the working directory into
+    # the output, which in CI includes the gems in vendor/bundle. YARD also adds
+    # the root README, which --exclude doesn't cover. docs:proofread can't catch
+    # these: Jekyll publishes them as raw files, which it doesn't check (#926).
+    sh "bundle exec yardoc --plugin markdown --format markdown --exclude '\\.(?:md|markdown)\\z' " \
+       "--output-dir #{output_dir} gem/*/lib/**/*.rb"
+    FileUtils.rm_f(File.join(output_dir, 'README.md'))
     generate_reference_index(output_dir)
   end
 
