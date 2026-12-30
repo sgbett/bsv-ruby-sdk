@@ -45,7 +45,8 @@ module BSV
               description: 'Network to query. Overrides the server default.'
             }
           },
-          required: ['address']
+          required: ['address'],
+          additionalProperties: false
         )
 
         def self.call(address:, network: nil, server_context: nil)

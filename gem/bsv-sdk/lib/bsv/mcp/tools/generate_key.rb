@@ -35,7 +35,8 @@ module BSV
               enum: %w[mainnet testnet],
               description: 'Network to generate the key for. Overrides the server default.'
             }
-          }
+          },
+          additionalProperties: false
         )
 
         def self.call(network: nil, server_context: nil)

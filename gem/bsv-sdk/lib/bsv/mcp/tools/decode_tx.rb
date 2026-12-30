@@ -44,7 +44,8 @@ module BSV
               description: 'Raw transaction hex string (not BEEF format).'
             }
           },
-          required: ['hex']
+          required: ['hex'],
+          additionalProperties: false
         )
 
         def self.call(hex:, **)
