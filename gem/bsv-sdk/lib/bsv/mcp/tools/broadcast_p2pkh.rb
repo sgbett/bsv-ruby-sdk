@@ -62,11 +62,13 @@ module BSV
           properties: {
             wif: {
               type: 'string',
-              description: 'Sender private key in WIF format.'
+              description: 'Sender private key in WIF format.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             to_address: {
               type: 'string',
-              description: 'Recipient P2PKH address.'
+              description: 'Recipient P2PKH address.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             satoshis: {
               type: 'integer',
@@ -89,7 +91,8 @@ module BSV
         def self.call(wif:, to_address:, satoshis:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
 
-          private_key = BSV::Primitives::PrivateKey.from_wif(wif)
+          private_key = InputChecks.private_key(wif, net_sym, field: 'wif')
+          recipient_hash = InputChecks.address_hash(to_address, net_sym, field: 'to_address')
           sender_address = private_key.public_key.address(network: net_sym)
 
           woc = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
@@ -110,7 +113,7 @@ module BSV
           selected = select_utxos(sorted, satoshis)
           return Helpers.error_response("Insufficient funds — available: #{all_utxos.sum(&:satoshis)} satoshis") if selected.nil?
 
-          tx = build_transaction(selected, satoshis, to_address, sender_address, private_key)
+          tx = build_transaction(selected, satoshis, recipient_hash, private_key)
 
           arc = build_arc(net_sym, server_context)
           arc_result = arc.call(:broadcast, tx)
@@ -150,12 +153,13 @@ module BSV
 
         # Build, fee-compute, and sign the transaction.
         # @api private
-        def self.build_transaction(selected_utxos, satoshis, to_address, sender_address, private_key)
+        def self.build_transaction(selected_utxos, satoshis, recipient_hash, private_key)
           tx = BSV::Transaction::Tx.new
+          sender_hash = private_key.public_key.hash160
 
           # Wire inputs with EF metadata (source_satoshis + source_locking_script)
           selected_utxos.each do |utxo|
-            locking_script = p2pkh_lock_for(sender_address)
+            locking_script = BSV::Script::Script.p2pkh_lock(sender_hash)
             input = BSV::Transaction::TransactionInput.new(
               prev_wtxid: BSV::Transaction::TransactionInput.wtxid_from_hex(utxo.tx_hash),
               prev_tx_out_index: utxo.tx_pos
@@ -169,13 +173,13 @@ module BSV
           # Payment output
           tx.add_output(BSV::Transaction::TransactionOutput.new(
                           satoshis: satoshis,
-                          locking_script: p2pkh_lock_for(to_address)
+                          locking_script: BSV::Script::Script.p2pkh_lock(recipient_hash)
                         ))
 
           # Change output (marked as change so tx.fee distributes into it)
           tx.add_output(BSV::Transaction::TransactionOutput.new(
                           satoshis: 0,
-                          locking_script: p2pkh_lock_for(sender_address),
+                          locking_script: BSV::Script::Script.p2pkh_lock(sender_hash),
                           change: true
                         ))
 
@@ -195,14 +199,6 @@ module BSV
           tx
         end
         private_class_method :build_transaction
-
-        # Build a P2PKH locking script for the given address.
-        # @api private
-        def self.p2pkh_lock_for(address)
-          hash160 = BSV::Primitives::Base58.check_decode(address)[1..]
-          BSV::Script::Script.p2pkh_lock(hash160)
-        end
-        private_class_method :p2pkh_lock_for
 
         # Chooses the broadcaster, and is the only place that hands out the
         # API key: the +BSV_ARC_URL+ endpoint, for a call on +BSV_NETWORK+,

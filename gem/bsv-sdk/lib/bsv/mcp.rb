@@ -12,6 +12,7 @@ module BSV
 
     module Tools
       autoload :Helpers,         'bsv/mcp/tools/helpers'
+      autoload :InputChecks,     'bsv/mcp/tools/input_checks'
       autoload :GenerateKey,     'bsv/mcp/tools/generate_key'
       autoload :DecodeTx,        'bsv/mcp/tools/decode_tx'
       autoload :FetchUtxos,      'bsv/mcp/tools/fetch_utxos'
