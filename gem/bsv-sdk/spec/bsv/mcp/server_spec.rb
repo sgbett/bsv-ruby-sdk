@@ -35,4 +35,28 @@ RSpec.describe BSV::MCP::Server do
       expect(built).to be_a(MCP::Server)
     end
   end
+
+  describe '.start' do
+    let(:transport) { instance_double(MCP::Server::Transports::StdioTransport, open: nil) }
+
+    before { allow(MCP::Server::Transports::StdioTransport).to receive(:new).and_return(transport) }
+
+    it 'warns that a key with no URL is not used' do
+      config = BSV::MCP::Config.new(arc_api_key: 'k3y-s3cret')
+
+      expect { described_class.start(config) }.to output(/BSV_ARC_API_KEY is set but BSV_ARC_URL is not/).to_stderr
+    end
+
+    it 'does not repeat the key in the warning' do
+      config = BSV::MCP::Config.new(arc_api_key: 'k3y-s3cret')
+
+      expect { described_class.start(config) }.not_to output(/k3y-s3cret/).to_stderr
+    end
+
+    it 'says nothing of the key when a URL is set' do
+      config = BSV::MCP::Config.new(arc_url: 'https://arc.example.com', arc_api_key: 'k3y-s3cret')
+
+      expect { described_class.start(config) }.not_to output(/BSV_ARC_API_KEY/).to_stderr
+    end
+  end
 end

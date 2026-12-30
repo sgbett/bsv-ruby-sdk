@@ -46,6 +46,7 @@ module BSV
         config ||= Config.new
 
         warn "BSV MCP server starting (network: #{config.network}, version: #{BSV::VERSION})"
+        warn 'BSV_ARC_API_KEY is set but BSV_ARC_URL is not, so the key is not used' if config.arc_api_key && !config.arc_url
 
         server = build(config)
         transport = ::MCP::Server::Transports::StdioTransport.new(server)
