@@ -72,10 +72,10 @@ module BSV
         stripped.freeze unless stripped.nil? || stripped.empty?
       end
 
-      # The key goes into an Authorization header. A newline or other
-      # unprintable character in it makes the request fail before anything is
-      # sent, and the payment would then be reported as not known, as if it
-      # might have gone out.
+      # The key goes into an Authorization header. With a newline in it the
+      # request fails before anything is sent, yet the payment would be reported
+      # as not known, as if it might have gone out. No real key holds the other
+      # characters refused here.
       def resolve_arc_api_key(key)
         return if key.nil?
         return key if key.match?(/\A[\x21-\x7e]+\z/)

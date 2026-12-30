@@ -244,9 +244,9 @@ Add to your Claude Code MCP configuration (`.mcp.json`):
 |------|-------------|
 | `generate_key` | Generate a new random BSV keypair |
 | `decode_tx` | Parse and inspect a raw transaction hex |
-| `fetch_utxos` | Fetch UTXOs for an address from WhatsOnChain |
+| `fetch_utxos` | Fetch the spendable UTXOs for an address from WhatsOnChain |
 | `fetch_tx` | Fetch a transaction by txid from WhatsOnChain |
-| `check_balance` | Check the balance of an address or WIF |
+| `check_balance` | Check the spendable balance of an address or WIF |
 | `broadcast_p2pkh` | Build, sign, and broadcast a P2PKH payment |
 
 ### Configuration

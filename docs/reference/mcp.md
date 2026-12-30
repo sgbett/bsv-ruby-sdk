@@ -115,7 +115,7 @@ The key is sent to `BSV_ARC_URL` and nowhere else.
 
 | `outcome` | Means | Next step |
 |-----------|-------|-----------|
-| `rejected` | An HTTP 4xx with nothing in the reply that contradicts it (not 408, 409 or 499, no orphan marker, and a `txStatus` that is empty, `REJECTED`, `INVALID` or `MALFORMED`) | The broadcaster reported a refusal; correct the cause before retrying |
+| `rejected` | A `txStatus` of `REJECTED`, `INVALID` or `MALFORMED`, or an HTTP 4xx with no `txStatus`. Never HTTP 408, 409, 499 or a 5xx, nor a reply with an orphan marker or another transaction's ID | The broadcaster reported a refusal; correct the cause before retrying |
 | `not_known` | It may have been broadcast: a timeout, a dropped connection, a 5xx, a 4xx that the rule for `rejected` does not allow, a reply naming another transaction, or a `txStatus` that is missing, unrecognised or can still change | Look the transaction up by `txid` (with `fetch_tx` or a block explorer) before retrying: a retry can pay twice |
 
 An error before anything is sent, such as invalid input, has no `txid`. Text from the broadcaster in an error is made valid UTF-8, stripped of control, invisible and direction-changing characters and of the key, and shortened.
