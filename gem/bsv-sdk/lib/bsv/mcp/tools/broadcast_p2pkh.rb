@@ -5,13 +5,13 @@ module BSV
     module Tools
       # Builds, signs, and broadcasts a simple P2PKH payment transaction.
       #
-      # Fetches UTXOs for the sender's address, constructs a transaction
-      # with one payment output and one change output, signs all inputs
-      # with the provided private key, and submits to ARC in Extended
-      # Format (EF/BRC-30).
+      # Checks its input, fetches the sender's coins, builds a transaction
+      # with a payment output and, when it is not dust, a change output,
+      # signs every input and broadcasts it in Extended Format (EF/BRC-30).
       #
       # This is the most complex MCP tool: it orchestrates WIF → PrivateKey
       # → PublicKey → address → UTXO fetch → tx build → sign → broadcast.
+      # See docs/reference/mcp.md for what it returns and how it fails.
       class BroadcastP2pkh < ::MCP::Tool
         tool_name 'broadcast_p2pkh'
 
@@ -22,39 +22,36 @@ module BSV
           and SPENDS REAL SATOSHIS. Use testnet for testing.
 
           The tool:
-          1. Derives the sender address from the WIF private key
-          2. Fetches UTXOs for the sender address via WhatsOnChain
-          3. Selects sufficient UTXOs (greedy: largest first)
-          4. Builds a transaction with a payment output and a change output
+          1. Checks the WIF and the recipient address are for the call's network
+          2. Fetches UTXOs for the sender address via WhatsOnChain, skipping
+             any already spent in a pending transaction
+          3. Selects UTXOs, largest first, until they cover the amount and the fee
+          4. Builds a transaction with a payment output and, if it is at least
+             546 satoshis, a change output; smaller change goes to the fee
           5. Signs all inputs with the WIF key (P2PKH, SIGHASH_ALL|FORKID)
-          6. Submits to ARC in Extended Format (EF/BRC-30)
-          7. Returns txid, status, and the raw hex
+          6. Broadcasts it in Extended Format (EF/BRC-30)
 
           Parameters:
           - wif: sender's private key in WIF format. The key is used only
             for this call and is never stored by the server.
-          - to_address: recipient P2PKH address
+          - to_address: recipient P2PKH address (P2SH is refused)
           - satoshis: amount to send in satoshis (must be > 0)
           - network: 'mainnet' or 'testnet' — overrides the server default
 
           Returns:
-          - txid: the broadcast transaction ID
-          - tx_status: ARC status string (e.g. 'SEEN_ON_NETWORK')
+          - txid: the transaction ID
+          - tx_status: the broadcaster's status (e.g. 'SEEN_ON_NETWORK')
           - hex: the raw transaction hex (plain format, not EF)
 
-          Error conditions (returned as error responses, not raised):
-          - Invalid WIF key
-          - No UTXOs found for sender
-          - Insufficient funds (balance < satoshis + estimated fee)
-          - Change below dust (546 sat): change is absorbed into the fee
-          - ARC broadcast rejection
+          Errors are returned as error responses, not raised, and never repeat
+          the input. Once the transaction has been sent, an error carries txid
+          and outcome in its structured content:
+          - outcome 'rejected': the broadcaster refused it
+          - outcome 'not_known': it may have been broadcast. Look the
+            transaction up by its txid before retrying: a retry can pay twice.
 
-          Technical notes:
-          - All inputs have source_satoshis and source_locking_script set,
-            enabling Extended Format (EF/BRC-30) submission to ARC.
-          - Fee model: SatoshisPerKilobyte at 100 sat/kB (SDK default).
-          - Change returns to the sender address.
-          - UTXO selection: greedy descending by value.
+          Fee model: SatoshisPerKilobyte at 100 sat/kB (SDK default).
+          Change returns to the sender address.
         DESC
 
         input_schema(

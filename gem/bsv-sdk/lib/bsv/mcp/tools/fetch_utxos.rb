@@ -6,8 +6,7 @@ module BSV
       # Fetches unspent transaction outputs (UTXOs) for a BSV address using
       # the WhatsOnChain API.
       #
-      # The http_client dependency is injectable for testing — pass a
-      # compatible mock object to +new_woc+.
+      # The address must be a P2PKH address for the call's network.
       class FetchUtxos < ::MCP::Tool
         tool_name 'fetch_utxos'
 
@@ -28,8 +27,8 @@ module BSV
           - satoshis: value in satoshis
           - height: block height (0 = unconfirmed)
 
-          Note: addresses are network-specific. A mainnet address on testnet
-          (or vice versa) will return no results or an error.
+          Note: addresses are network-specific. One for the other network is
+          refused.
         DESC
 
         input_schema(

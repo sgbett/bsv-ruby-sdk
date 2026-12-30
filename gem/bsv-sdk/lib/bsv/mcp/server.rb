@@ -2,10 +2,7 @@
 
 module BSV
   module MCP
-    # Builds and returns an MCP::Server instance configured for the BSV SDK.
-    #
-    # Tools are registered here as the feature set grows. Currently returns an
-    # empty tool list — Tasks 2 and 3 will add concrete tools.
+    # Builds the MCP server for the BSV SDK and starts it over stdio.
     #
     # Logging goes to $stderr only; $stdout is the MCP protocol channel.
     module Server
@@ -59,8 +56,10 @@ module BSV
       def self.server_instructions(config)
         <<~INSTRUCTIONS.strip
           BSV blockchain SDK tools. Network: #{config.network}.
-          All operations target the #{config.network} network unless otherwise noted.
+          Tools act on the #{config.network} network unless a call's network argument says otherwise.
           Keys are passed as WIF strings and are never persisted by the server.
+          broadcast_p2pkh spends real satoshis. When it reports an outcome of not_known,
+          look the transaction up by its txid before retrying: a retry can pay twice.
         INSTRUCTIONS
       end
       private_class_method :server_instructions

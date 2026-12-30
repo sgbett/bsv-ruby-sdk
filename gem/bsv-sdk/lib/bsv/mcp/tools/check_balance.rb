@@ -7,8 +7,8 @@ module BSV
       # or WIF private key, along with the individual UTXOs.
       #
       # Accepts either a WIF-encoded private key (from which the address is
-      # derived) or a plain P2PKH address string. The tool auto-detects the
-      # input type via a try/rescue on +PrivateKey.from_wif+.
+      # derived) or a plain P2PKH address string, for the call's network.
+      # Anything else is refused before WhatsOnChain is contacted.
       class CheckBalance < ::MCP::Tool
         tool_name 'check_balance'
 
@@ -35,8 +35,8 @@ module BSV
           confirmed from unconfirmed. A height of 0 indicates an unconfirmed
           (mempool) UTXO.
 
-          Note: addresses are network-specific. A mainnet address queried
-          against testnet (or vice versa) will return no results or an error.
+          Note: addresses and keys are network-specific. One for the other
+          network is refused.
         DESC
 
         input_schema(
