@@ -27,13 +27,14 @@ module BSV
 
           Returns:
           - address: the resolved P2PKH address
-          - balance_satoshis: total balance across all UTXOs
-          - utxo_count: number of unspent outputs
+          - balance_satoshis: total balance across the spendable UTXOs
+          - utxo_count: number of spendable outputs
           - utxos: array of { tx_hash, tx_pos, satoshis, height } objects
 
-          Note: balance is the sum of all UTXOs; it does not distinguish
-          confirmed from unconfirmed. A height of 0 indicates an unconfirmed
-          (mempool) UTXO.
+          Note: a coin that WhatsOnChain shows as already spent in a pending
+          transaction is left out of the list, the count and the balance.
+          The balance does not distinguish confirmed from unconfirmed. A
+          height of 0 indicates an unconfirmed (mempool) UTXO.
 
           Note: addresses and keys are network-specific. One for the other
           network is refused.
@@ -71,12 +72,7 @@ module BSV
             return Helpers.error_response(msg)
           end
 
-          utxos = utxo_result.data.map do |entry|
-            BSV::Network::UTXO.new(
-              tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
-              value: entry['value'], height: entry['height']
-            )
-          end
+          utxos = Helpers.spendable_utxos(utxo_result.data)
 
           balance = utxos.sum(&:satoshis)
           result = {

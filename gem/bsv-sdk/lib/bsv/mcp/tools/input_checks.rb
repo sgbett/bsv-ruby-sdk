@@ -88,6 +88,16 @@ module BSV
           raise InvalidInput, "#{field} is not a 64-character hex transaction ID"
         end
 
+        # @param value [Object] the hex a client sent
+        # @param field [String] the parameter's name, for the message
+        # @return [String] +value+, once it is known to be an even number of hex digits
+        # @raise [InvalidInput] unless it is
+        def self.hex(value, field:)
+          raise InvalidInput, "#{field} is not hex: it must be an even number of hex digits" unless BSV::Primitives::Hex.valid?(value)
+
+          value
+        end
+
         # The decoded version byte and payload, or nil for anything that is not
         # Base58Check text of a sensible length.
         # @api private

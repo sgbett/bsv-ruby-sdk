@@ -50,9 +50,9 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
 |------|-------------|
 | `generate_key` | Generate a new random BSV keypair (WIF + public key hex + address) |
 | `decode_tx` | Parse and inspect a raw transaction hex string |
-| `fetch_utxos` | Fetch UTXOs for an address from WhatsOnChain |
+| `fetch_utxos` | Fetch the spendable UTXOs for an address from WhatsOnChain; a coin it shows as spent in a pending transaction is left out |
 | `fetch_tx` | Fetch a full transaction by txid from WhatsOnChain |
-| `check_balance` | Check the balance of an address or WIF private key |
+| `check_balance` | Check the balance of an address or WIF private key, counting only spendable coins (not ones WhatsOnChain shows as spent in a pending transaction) |
 | `broadcast_p2pkh` | Build, sign, and broadcast a P2PKH payment |
 
 ## Configuration
@@ -135,7 +135,7 @@ The assistant will call `decode_tx` and receive a structured breakdown of inputs
 
 > What is the balance of address `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa`?
 
-The assistant calls `check_balance`, which queries WhatsOnChain and returns the total balance and individual UTXOs.
+The assistant calls `check_balance`, which queries WhatsOnChain and returns the total balance and individual UTXOs, leaving out any coin already spent in a pending transaction.
 
 ### Generate a key
 

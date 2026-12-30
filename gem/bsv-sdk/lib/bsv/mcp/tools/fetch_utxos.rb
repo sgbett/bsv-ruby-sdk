@@ -14,7 +14,9 @@ module BSV
           Fetch unspent transaction outputs (UTXOs) for a BSV address.
 
           Queries the WhatsOnChain API and returns the list of UTXOs available
-          to spend from the given address. Requires network access.
+          to spend from the given address. A coin that WhatsOnChain shows as
+          already spent in a pending transaction is left out. Requires network
+          access.
 
           Parameters:
           - address: a BSV P2PKH address (mainnet starts with '1'; testnet
@@ -62,12 +64,7 @@ module BSV
             return Helpers.error_response(msg)
           end
 
-          utxos = utxo_result.data.map do |entry|
-            BSV::Network::UTXO.new(
-              tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
-              value: entry['value'], height: entry['height']
-            )
-          end
+          utxos = Helpers.spendable_utxos(utxo_result.data)
 
           result = {
             address: address,

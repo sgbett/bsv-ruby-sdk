@@ -106,14 +106,7 @@ module BSV
 
           return Helpers.error_response('No UTXOs found for sender address — the address may have no funds') if utxo_result.data.empty?
 
-          # A coin WhatsOnChain already shows as spent in a pending transaction
-          # would make this one a double spend.
-          spendable = utxo_result.data.reject { |entry| entry['isSpentInMempoolTx'] }.map do |entry|
-            BSV::Network::UTXO.new(
-              tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
-              value: entry['value'], height: entry['height']
-            )
-          end
+          spendable = Helpers.spendable_utxos(utxo_result.data)
           if spendable.empty?
             return Helpers.error_response('No spendable coins — every coin of the sender address is already spent in a pending transaction')
           end

@@ -68,6 +68,23 @@ module BSV
           }
         end
 
+        # The coins in a WhatsOnChain +unspent/all+ reply that can be spent,
+        # as UTXOs. A coin it marks +isSpentInMempoolTx+ is already spent in a
+        # pending transaction, so spending it again would be a double spend and
+        # counting it would overstate what there is. A coin with no marker is
+        # taken as not spent.
+        #
+        # @param entries [Array<Hash>] the reply's data
+        # @return [Array<BSV::Network::UTXO>]
+        def self.spendable_utxos(entries)
+          entries.reject { |entry| entry['isSpentInMempoolTx'] }.map do |entry|
+            BSV::Network::UTXO.new(
+              tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
+              value: entry['value'], height: entry['height']
+            )
+          end
+        end
+
         # Convert a UTXO to a hash.
         # @api private
         def self.utxo_to_h(utxo)

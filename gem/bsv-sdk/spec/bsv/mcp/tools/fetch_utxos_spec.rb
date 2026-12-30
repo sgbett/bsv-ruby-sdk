@@ -172,4 +172,35 @@ RSpec.describe 'BSV::MCP::Tools::FetchUtxos' do
       expect { JSON.parse(response.content.first.text) }.not_to raise_error
     end
   end
+
+  describe '.call with coins marked as spent in a pending transaction' do
+    let(:marked) { { 'tx_hash' => 'a' * 64, 'tx_pos' => 0, 'value' => 50_000, 'height' => 800_000, 'isSpentInMempoolTx' => true } }
+    let(:unmarked) { { 'tx_hash' => 'b' * 64, 'tx_pos' => 1, 'value' => 7_000, 'height' => 800_000, 'isSpentInMempoolTx' => false } }
+    let(:markerless) { { 'tx_hash' => 'c' * 64, 'tx_pos' => 2, 'value' => 300, 'height' => 0 } }
+
+    def utxos_of(body)
+      record_requests([{ host: 'api.whatsonchain.com', body: JSON.generate(body) }])
+      response = tool.call(address: address, server_context: config)
+      [response, response.structured_content]
+    end
+
+    it 'leaves a marked coin out of the list' do
+      _response, result = utxos_of([marked, unmarked, markerless])
+
+      expect(result[:utxos].map { |utxo| utxo[:tx_hash] }).to eq(['b' * 64, 'c' * 64])
+    end
+
+    it 'keeps a coin that is marked false, and one with no marker at all' do
+      _response, result = utxos_of([unmarked, markerless])
+
+      expect(result[:utxos].map { |utxo| utxo[:satoshis] }).to eq([7_000, 300])
+    end
+
+    it 'answers with an empty list, not an error, when every coin is marked' do
+      response, result = utxos_of([marked, marked.merge('tx_pos' => 1)])
+
+      expect(response.error?).to be(false)
+      expect(result[:utxos]).to eq([])
+    end
+  end
 end

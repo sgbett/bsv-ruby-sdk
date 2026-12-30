@@ -49,11 +49,12 @@ module BSV
         )
 
         def self.call(hex:, **)
+          InputChecks.hex(hex, field: 'hex')
           tx = BSV::Transaction::Tx.from_hex(hex)
           result = Helpers.transaction_to_h(tx)
 
           Helpers.success_response(result)
-        rescue ArgumentError => e
+        rescue InputChecks::InvalidInput, ArgumentError => e
           Helpers.error_response(e.message)
         end
       end
