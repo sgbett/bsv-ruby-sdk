@@ -88,6 +88,12 @@ module BSV
         # Minimum output value to avoid dust rejection.
         DUST_THRESHOLD = 546
 
+        # The widest value an output's 8-byte amount field can hold.
+        MAX_OUTPUT_SATOSHIS = (2**64) - 1
+
+        # The SDK's default fee model, the one +Tx#fee+ uses.
+        FEE_MODEL = BSV::Transaction::FeeModels::SatoshisPerKilobyte.new
+
         MAX_SERVICE_TEXT = 200
 
         def self.call(wif:, to_address:, satoshis:, network: nil, server_context: nil)
@@ -101,21 +107,24 @@ module BSV
           utxo_result = woc.call(:get_utxos_all, sender_address)
           return Helpers.error_response("UTXO fetch failed: #{clean_service_text(utxo_result.message)}") unless utxo_result.http_success?
 
-          all_utxos = utxo_result.data.map do |entry|
+          return Helpers.error_response('No UTXOs found for sender address — the address may have no funds') if utxo_result.data.empty?
+
+          # A coin WhatsOnChain already shows as spent in a pending transaction
+          # would make this one a double spend.
+          spendable = utxo_result.data.reject { |entry| entry['isSpentInMempoolTx'] }.map do |entry|
             BSV::Network::UTXO.new(
               tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
               value: entry['value'], height: entry['height']
             )
           end
+          if spendable.empty?
+            return Helpers.error_response('No spendable coins — every coin of the sender address is already spent in a pending transaction')
+          end
 
-          return Helpers.error_response('No UTXOs found for sender address — the address may have no funds') if all_utxos.empty?
+          tx = plan_payment(spendable, satoshis, recipient_hash, private_key)
+          return Helpers.error_response(insufficient_funds(spendable, satoshis)) if tx.nil?
 
-          # Greedy UTXO selection: sort descending, take until sufficient
-          sorted = all_utxos.sort_by { |u| -u.satoshis }
-          selected = select_utxos(sorted, satoshis)
-          return Helpers.error_response("Insufficient funds — available: #{all_utxos.sum(&:satoshis)} satoshis") if selected.nil?
-
-          tx = build_transaction(selected, satoshis, recipient_hash, private_key)
+          tx.sign_all
 
           broadcast(tx, build_arc(net_sym, server_context), server_context&.arc_api_key)
         rescue InputChecks::InvalidInput => e
@@ -167,70 +176,76 @@ module BSV
         end
         private_class_method :clean_service_text
 
-        # Select UTXOs greedily until the total meets or exceeds the target.
-        # Returns nil when total funds are insufficient.
         # @api private
-        def self.select_utxos(sorted_utxos, target_satoshis)
-          selected = []
-          total = 0
-          sorted_utxos.each do |utxo|
-            selected << utxo
-            total += utxo.satoshis
-            break if total >= target_satoshis
-          end
-          # We may still not have enough — caller checks nil return
-          total >= target_satoshis ? selected : nil
+        def self.insufficient_funds(spendable, satoshis)
+          "Insufficient funds — available: #{spendable.sum(&:satoshis)} satoshis, which cannot cover #{satoshis} satoshis and the fee"
         end
-        private_class_method :select_utxos
+        private_class_method :insufficient_funds
 
-        # Build, fee-compute, and sign the transaction.
+        # Builds the unsigned payment from the largest coins first, adding one
+        # until the coins cover the amount and the fee of the transaction as it
+        # will be built. Returns nil when they never do.
+        #
+        # The fee comes from the SDK's fee model on that transaction, rather
+        # than +Tx#fee+, which does nothing when there is no change output and
+        # so never checks that the fee is covered. A change output below the
+        # dust threshold is dropped and its satoshis go to the fee, which
+        # shrinks the transaction, so the fee is checked again against the
+        # shape that is sent.
         # @api private
-        def self.build_transaction(selected_utxos, satoshis, recipient_hash, private_key)
+        def self.plan_payment(coins, satoshis, recipient_hash, private_key)
+          return if satoshis > MAX_OUTPUT_SATOSHIS
+
+          selected = []
+          coins.sort_by { |coin| [-coin.satoshis, coin.tx_hash, coin.tx_pos] }.each do |coin|
+            selected << coin
+            surplus = selected.sum(&:satoshis) - satoshis
+            next if surplus.negative?
+
+            with_change = assemble(selected, satoshis, recipient_hash, private_key, change: true)
+            change = surplus - FEE_MODEL.compute_fee(with_change)
+            if change >= DUST_THRESHOLD
+              with_change.outputs.last.satoshis = change
+              return with_change
+            end
+
+            without_change = assemble(selected, satoshis, recipient_hash, private_key, change: false)
+            return without_change if surplus >= FEE_MODEL.compute_fee(without_change)
+          end
+          nil
+        end
+        private_class_method :plan_payment
+
+        # An unsigned transaction spending +coins+ to the recipient, with a
+        # change output of 0 satoshis last when +change+ is true.
+        # @api private
+        def self.assemble(coins, satoshis, recipient_hash, private_key, change:)
           tx = BSV::Transaction::Tx.new
           sender_hash = private_key.public_key.hash160
 
           # Wire inputs with EF metadata (source_satoshis + source_locking_script)
-          selected_utxos.each do |utxo|
-            locking_script = BSV::Script::Script.p2pkh_lock(sender_hash)
+          coins.each do |coin|
             input = BSV::Transaction::TransactionInput.new(
-              prev_wtxid: BSV::Transaction::TransactionInput.wtxid_from_hex(utxo.tx_hash),
-              prev_tx_out_index: utxo.tx_pos
+              prev_wtxid: BSV::Transaction::TransactionInput.wtxid_from_hex(coin.tx_hash),
+              prev_tx_out_index: coin.tx_pos
             )
-            input.source_satoshis = utxo.satoshis
-            input.source_locking_script = locking_script
+            input.source_satoshis = coin.satoshis
+            input.source_locking_script = BSV::Script::Script.p2pkh_lock(sender_hash)
             input.unlocking_script_template = BSV::Transaction::P2PKH.new(private_key)
             tx.add_input(input)
           end
 
-          # Payment output
           tx.add_output(BSV::Transaction::TransactionOutput.new(
-                          satoshis: satoshis,
-                          locking_script: BSV::Script::Script.p2pkh_lock(recipient_hash)
+                          satoshis: satoshis, locking_script: BSV::Script::Script.p2pkh_lock(recipient_hash)
                         ))
-
-          # Change output (marked as change so tx.fee distributes into it)
-          tx.add_output(BSV::Transaction::TransactionOutput.new(
-                          satoshis: 0,
-                          locking_script: BSV::Script::Script.p2pkh_lock(sender_hash),
-                          change: true
-                        ))
-
-          # Compute fee and distribute change; removes change output when dust
-          tx.fee
-
-          # Guard: if total outputs exceed inputs the transaction is invalid
-          if tx.total_output_satoshis > tx.total_input_satoshis
-            raise ArgumentError,
-                  "Insufficient funds: inputs #{tx.total_input_satoshis} sat, " \
-                  "outputs #{tx.total_output_satoshis} sat (including fee)"
+          if change
+            tx.add_output(BSV::Transaction::TransactionOutput.new(
+                            satoshis: 0, locking_script: BSV::Script::Script.p2pkh_lock(sender_hash), change: true
+                          ))
           end
-
-          # Sign all inputs via their P2PKH templates
-          tx.sign_all
-
           tx
         end
-        private_class_method :build_transaction
+        private_class_method :assemble
 
         # Chooses the broadcaster, and is the only place that hands out the
         # API key: the +BSV_ARC_URL+ endpoint, for a call on +BSV_NETWORK+,
