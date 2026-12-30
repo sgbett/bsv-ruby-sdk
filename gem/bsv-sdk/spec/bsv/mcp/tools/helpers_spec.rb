@@ -68,4 +68,27 @@ RSpec.describe BSV::MCP::Tools::Helpers do
       expect(JSON.parse(detailed[:content].first[:text])).to eq(detailed[:structuredContent].transform_keys(&:to_s))
     end
   end
+
+  describe '.clean_service_text' do
+    it 'returns nil when there was no text' do
+      expect(described_class.clean_service_text(nil)).to be_nil
+    end
+
+    it 'makes invalid UTF-8 valid and replaces control characters' do
+      cleaned = described_class.clean_service_text("caf\xE9\e[0m\u0000 ok".b)
+
+      expect(cleaned).to be_valid_encoding
+      expect(cleaned).not_to match(/[[:cntrl:]]/)
+    end
+
+    it 'shortens long text' do
+      expect(described_class.clean_service_text('x' * 1_000).length).to be <= described_class::MAX_SERVICE_TEXT + 3
+    end
+
+    it 'removes the secret before the cut' do
+      text = "#{'x' * (described_class::MAX_SERVICE_TEXT - 3)}s3cret-value"
+
+      expect(described_class.clean_service_text(text, 's3cret-value')).not_to include('s3c')
+    end
+  end
 end

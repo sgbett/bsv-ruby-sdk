@@ -100,6 +100,24 @@ module BSV
           build_response({ error: message }.merge(details), error: true)
         end
 
+        # Longest stretch of a service's own text shown in a response.
+        MAX_SERVICE_TEXT = 200
+
+        # Text from a service, made safe to show: valid UTF-8, without control
+        # characters or +secret+, and short. The secret goes before the cut, so
+        # one that straddles it is not left half showing.
+        #
+        # @param text [#to_s, nil] what the service said
+        # @param secret [String, nil] a value that must not appear, such as an API key
+        # @return [String, nil] nil when there was no text
+        def self.clean_service_text(text, secret = nil)
+          return if text.nil?
+
+          cleaned = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?').gsub(/[[:cntrl:]]/, ' ')
+          cleaned = cleaned.gsub(secret, '[redacted]') if secret
+          cleaned.length > MAX_SERVICE_TEXT ? "#{cleaned[0, MAX_SERVICE_TEXT]}..." : cleaned
+        end
+
         # @api private
         def self.build_response(payload, error:)
           ::MCP::Tool::Response.new(

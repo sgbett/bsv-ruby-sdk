@@ -226,7 +226,7 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
           end
 
           it 'never shows the API key when it straddles the cut' do
-            network(code: 422, reply: { 'detail' => "#{'x' * (BSV::MCP::Tools::BroadcastP2pkh::MAX_SERVICE_TEXT - 6)}#{api_key}" })
+            network(code: 422, reply: { 'detail' => "#{'x' * (BSV::MCP::Tools::Helpers::MAX_SERVICE_TEXT - 6)}#{api_key}" })
             response = pay(10_000)
 
             expect(error_text(response)).not_to include(api_key[0, 4])

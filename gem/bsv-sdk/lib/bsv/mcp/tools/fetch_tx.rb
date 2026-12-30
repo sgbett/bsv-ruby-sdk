@@ -56,7 +56,7 @@ module BSV
 
           unless fetch_result.http_success?
             code = fetch_result.code
-            msg = fetch_result.message
+            msg = Helpers.clean_service_text(fetch_result.message)
             msg = "#{msg} (HTTP #{code})" if code
             return Helpers.error_response(msg)
           end

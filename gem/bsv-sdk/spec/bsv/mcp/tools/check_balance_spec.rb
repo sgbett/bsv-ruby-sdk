@@ -197,4 +197,17 @@ RSpec.describe 'BSV::MCP::Tools::CheckBalance' do
       expect(recorder.requests.map(&:path)).to eq(["/v1/bsv/test/address/#{testnet_address}/unspent/all"])
     end
   end
+
+  describe '.call when the service answers with text that is not clean' do
+    it 'shows it as valid UTF-8 without control characters' do
+      record_requests([{ host: 'api.whatsonchain.com', code: 502, body: "bad gateway caf\xE9\e[0m\u0000 done".b }])
+      response = tool.call(address_or_wif: address, server_context: config)
+
+      expect(response.error?).to be(true)
+      expect(response.structured_content[:error]).to be_valid_encoding
+      expect(response.structured_content[:error]).not_to match(/[[:cntrl:]]/)
+      expect(response.structured_content[:error]).to include('bad gateway', '502')
+      expect { JSON.parse(response.content.first.text) }.not_to raise_error
+    end
+  end
 end

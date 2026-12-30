@@ -58,7 +58,7 @@ module BSV
 
           unless utxo_result.http_success?
             code = utxo_result.code
-            msg = utxo_result.message
+            msg = Helpers.clean_service_text(utxo_result.message)
             msg = "#{msg} (HTTP #{code})" if code
             return Helpers.error_response(msg)
           end

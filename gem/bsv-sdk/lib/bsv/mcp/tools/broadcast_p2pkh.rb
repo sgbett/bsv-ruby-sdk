@@ -94,8 +94,6 @@ module BSV
         # The SDK's default fee model, the one +Tx#fee+ uses.
         FEE_MODEL = BSV::Transaction::FeeModels::SatoshisPerKilobyte.new
 
-        MAX_SERVICE_TEXT = 200
-
         def self.call(wif:, to_address:, satoshis:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
 
@@ -105,7 +103,7 @@ module BSV
 
           woc = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = woc.call(:get_utxos_all, sender_address)
-          return Helpers.error_response("UTXO fetch failed: #{clean_service_text(utxo_result.message)}") unless utxo_result.http_success?
+          return Helpers.error_response("UTXO fetch failed: #{Helpers.clean_service_text(utxo_result.message)}") unless utxo_result.http_success?
 
           return Helpers.error_response('No UTXOs found for sender address — the address may have no funds') if utxo_result.data.empty?
 
@@ -153,7 +151,7 @@ module BSV
 
         # @api private
         def self.failure_message(outcome, txid, arc_api_key)
-          detail = [outcome.reason, clean_service_text(outcome.service_text, arc_api_key)].compact.reject(&:empty?).join(': ')
+          detail = [outcome.reason, Helpers.clean_service_text(outcome.service_text, arc_api_key)].compact.reject(&:empty?).join(': ')
           if outcome.kind == :rejected
             "Transaction #{txid} was rejected by the broadcaster (#{detail})."
           else
@@ -162,19 +160,6 @@ module BSV
           end
         end
         private_class_method :failure_message
-
-        # Text from a service is shown only valid, free of control characters
-        # and of the API key, and short. The key goes before the cut, so a
-        # key that straddles it is not left half showing.
-        # @api private
-        def self.clean_service_text(text, secret = nil)
-          return if text.nil?
-
-          cleaned = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?').gsub(/[[:cntrl:]]/, ' ')
-          cleaned = cleaned.gsub(secret, '[redacted]') if secret
-          cleaned.length > MAX_SERVICE_TEXT ? "#{cleaned[0, MAX_SERVICE_TEXT]}..." : cleaned
-        end
-        private_class_method :clean_service_text
 
         # @api private
         def self.insufficient_funds(spendable, satoshis)
