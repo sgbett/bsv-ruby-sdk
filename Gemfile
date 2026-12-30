@@ -11,7 +11,7 @@ group :development, :test do
   gem 'rake'
   gem 'rspec'
   gem 'rubocop', '~> 1.92.0'
-  gem 'rubocop-rspec', '~> 3.10.0'
+  gem 'rubocop-rspec', '~> 3.11.0'
   gem 'simplecov', require: false
   gem 'simplecov-cobertura', require: false
   gem 'yard'
