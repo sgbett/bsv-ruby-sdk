@@ -93,9 +93,11 @@ module BSV
         # it the same way.
         #
         # @param message [String] error description
+        # @param details [Hash] further fields for the client to read, such as
+        #   the txid of a payment that may have gone out
         # @return [MCP::Tool::Response]
-        def self.error_response(message)
-          build_response({ error: message }, error: true)
+        def self.error_response(message, **details)
+          build_response({ error: message }.merge(details), error: true)
         end
 
         # @api private

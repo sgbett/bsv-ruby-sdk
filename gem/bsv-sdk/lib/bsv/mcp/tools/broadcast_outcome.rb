@@ -1,0 +1,94 @@
+# frozen_string_literal: true
+
+module BSV
+  module MCP
+    module Tools
+      # What became of a transaction that was sent to a broadcaster.
+      #
+      # A payment that went out cannot be assumed lost, so the answer is one of
+      # three: +:accepted+, +:rejected+ (the broadcaster refused it, and a
+      # retry is safe) or +:not_known+ (it may well have been broadcast, and a
+      # retry can pay twice). Anything not clearly one of the first two is the
+      # third.
+      module BroadcastOutcome
+        # +reason+ is fixed text. +service_text+ is the broadcaster's own
+        # words, unchecked: it may be invalid UTF-8 or carry control
+        # characters, and must be cleaned before it is shown.
+        Outcome = Data.define(:kind, :tx_status, :reason, :service_text)
+
+        # The +txStatus+ values that mean the broadcaster has taken the
+        # transaction on.
+        ACCEPTED_STATUSES = %w[
+          RECEIVED STORED QUEUED ANNOUNCED_TO_NETWORK REQUESTED_BY_NETWORK
+          SENT_TO_NETWORK ACCEPTED_BY_NETWORK SEEN_ON_NETWORK SEEN_MULTIPLE_NODES
+          STUMP_PROCESSING MINED CONFIRMED IMMUTABLE SUCCESS
+        ].freeze
+
+        # Read the broadcaster's reply from its HTTP code and +txStatus+ here,
+        # in one place, because +Protocols::Arcade+ does not check +txStatus+
+        # and +Protocols::ARC+'s message for a rejected 2xx can be "OK".
+        # Once #931 moves this into the protocols, this goes with it.
+        #
+        # Never raises: it runs after the transaction was sent, when nothing
+        # may escape without the txid.
+        #
+        # @param reply [BSV::Network::ProtocolResponse, nil] nil when the
+        #   broadcast call raised, as a dropped connection or a timeout does
+        # @param txid [String] display-order hex of the transaction that was sent
+        # @return [Outcome]
+        def self.classify(reply, txid)
+          return not_known('the broadcast call failed or timed out') if reply.nil?
+
+          data = reply.data.is_a?(Hash) ? reply.data : {}
+          code = reply.code.to_i
+          return not_known('the reply named a different transaction') if names_another?(data['txid'], txid)
+          return not_known('no HTTP reply from the broadcaster') if code.zero?
+          return rejected(reply.message) if (400..499).cover?(code)
+          return not_known("the broadcaster answered HTTP #{code}", reply.message) unless (200..299).cover?(code)
+
+          classify_status(reply, data)
+        end
+
+        # @api private
+        def self.classify_status(reply, data)
+          tx_status = data['txStatus'].to_s.b.upcase
+          return rejected("txStatus #{tx_status}") if refused_status?(tx_status, data['extraInfo'])
+
+          accepted = ACCEPTED_STATUSES.find { |status| status == tx_status }
+          return Outcome.new(kind: :accepted, tx_status: accepted, reason: nil, service_text: nil) if accepted && reply.http_success?
+
+          not_known('the txStatus is missing or not recognised', tx_status)
+        end
+        private_class_method :classify_status
+
+        # Matches +Protocols::ARC+: a failure status, or an orphan marker in
+        # either field.
+        # @api private
+        def self.refused_status?(tx_status, extra_info)
+          marker = BSV::Network::Protocols::ARC::ORPHAN_MARKER
+          BSV::Network::Protocols::ARC::REJECTED_STATUSES.include?(tx_status) ||
+            tx_status.include?(marker) || extra_info.to_s.b.upcase.include?(marker)
+        end
+        private_class_method :refused_status?
+
+        # @api private
+        def self.names_another?(named, txid)
+          !named.nil? && named.to_s.b.downcase != txid
+        end
+        private_class_method :names_another?
+
+        # @api private
+        def self.rejected(service_text)
+          Outcome.new(kind: :rejected, tx_status: nil, reason: 'the broadcaster refused it', service_text: service_text)
+        end
+        private_class_method :rejected
+
+        # @api private
+        def self.not_known(reason, service_text = nil)
+          Outcome.new(kind: :not_known, tx_status: nil, reason: reason, service_text: service_text)
+        end
+        private_class_method :not_known
+      end
+    end
+  end
+end

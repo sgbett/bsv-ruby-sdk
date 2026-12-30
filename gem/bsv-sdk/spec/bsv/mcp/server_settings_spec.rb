@@ -12,7 +12,7 @@ RSpec.describe 'BSV MCP server settings' do
   let(:arc_host) { 'arc.example.com' }
   let(:api_key) { 'k3y-s3cret' }
   let(:utxos) { [{ 'tx_hash' => 'a' * 64, 'tx_pos' => 0, 'value' => 100_000, 'height' => 800_000 }].to_json }
-  let(:accepted) { { 'txid' => 'b' * 64, 'status' => 202, 'txStatus' => 'SEEN_ON_NETWORK' }.to_json }
+  let(:accepted) { accepted_reply(tx_status: 'SEEN_ON_NETWORK') }
 
   def build_server(**settings)
     BSV::MCP::Server.build(BSV::MCP::Config.new(**settings))

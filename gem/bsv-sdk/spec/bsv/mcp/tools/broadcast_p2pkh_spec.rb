@@ -48,18 +48,9 @@ RSpec.describe 'BSV::MCP::Tools::BroadcastP2pkh' do
     end
   end
 
-  # Arcade returns {"status":"submitted"} on fresh broadcast — no txid on first submission.
+  # The broadcaster's current reply: no txid to contradict the one the tool computed.
   let(:arc_success_body) do
-    { 'status' => 'submitted' }.to_json
-  end
-
-  # Arcade returns {"status":"already submitted","txid":...,"state":...} on re-submission.
-  let(:arc_resubmit_body) do
-    {
-      'status' => 'already submitted',
-      'txid' => 'deadbeef' * 8,
-      'state' => 'SEEN_ON_NETWORK'
-    }.to_json
+    { 'status' => 202, 'txStatus' => 'RECEIVED' }.to_json
   end
 
   def stub_woc(code, body, network: :mainnet)
@@ -82,12 +73,6 @@ RSpec.describe 'BSV::MCP::Tools::BroadcastP2pkh' do
     allow(BSV::Network::Providers::GorillaPool).to receive(:default).and_return(provider)
   end
 
-  def stub_arc_resubmit
-    http = mock_http_class.new(200, arc_resubmit_body)
-    provider = BSV::Network::Providers::GorillaPool.default(http_client: http)
-    allow(BSV::Network::Providers::GorillaPool).to receive(:default).and_return(provider)
-  end
-
   describe '.call with sufficient funds' do
     before do
       stub_woc(200, utxo_response_body)
@@ -104,20 +89,20 @@ RSpec.describe 'BSV::MCP::Tools::BroadcastP2pkh' do
       expect(response.error?).to be false
     end
 
-    it 'returns nil txid on fresh Arcade submission (txid absent in response)' do
+    it 'returns the txid it computed for the transaction it sent' do
       result = JSON.parse(
         tool.call(wif: wif, to_address: recipient_address, satoshis: 10_000, server_context: config).content.first.text,
         symbolize_names: true
       )
-      expect(result).not_to have_key(:txid)
+      expect(result[:txid]).to match(/\A[0-9a-f]{64}\z/)
     end
 
-    it 'returns tx_status from Arcade status field' do
+    it 'returns tx_status from the broadcaster\'s txStatus' do
       result = JSON.parse(
         tool.call(wif: wif, to_address: recipient_address, satoshis: 10_000, server_context: config).content.first.text,
         symbolize_names: true
       )
-      expect(result[:tx_status]).to eq('submitted')
+      expect(result[:tx_status]).to eq('RECEIVED')
     end
 
     it 'returns a hex string' do
@@ -130,7 +115,7 @@ RSpec.describe 'BSV::MCP::Tools::BroadcastP2pkh' do
 
     it 'includes structured_content with tx_status' do
       response = tool.call(wif: wif, to_address: recipient_address, satoshis: 10_000, server_context: config)
-      expect(response.structured_content[:tx_status]).to eq('submitted')
+      expect(response.structured_content[:tx_status]).to eq('RECEIVED')
     end
   end
 
@@ -192,34 +177,6 @@ RSpec.describe 'BSV::MCP::Tools::BroadcastP2pkh' do
     end
   end
 
-  describe '.call when Arcade returns already submitted (idempotent re-submission)' do
-    before do
-      stub_woc(200, utxo_response_body)
-      stub_arc_resubmit
-    end
-
-    it 'returns a success response' do
-      response = tool.call(wif: wif, to_address: recipient_address, satoshis: 10_000, server_context: config)
-      expect(response.error?).to be false
-    end
-
-    it 'surfaces the txid from the re-submission response' do
-      result = JSON.parse(
-        tool.call(wif: wif, to_address: recipient_address, satoshis: 10_000, server_context: config).content.first.text,
-        symbolize_names: true
-      )
-      expect(result[:txid]).to eq('deadbeef' * 8)
-    end
-
-    it 'surfaces the state from the re-submission response' do
-      result = JSON.parse(
-        tool.call(wif: wif, to_address: recipient_address, satoshis: 10_000, server_context: config).content.first.text,
-        symbolize_names: true
-      )
-      expect(result[:state]).to eq('SEEN_ON_NETWORK')
-    end
-  end
-
   describe '.call when ARC rejects the broadcast' do
     before do
       stub_woc(200, utxo_response_body)
@@ -232,12 +189,12 @@ RSpec.describe 'BSV::MCP::Tools::BroadcastP2pkh' do
       expect(response.error?).to be true
     end
 
-    it 'includes the broadcast failure message' do
+    it 'says the broadcaster rejected the transaction' do
       result = JSON.parse(
         tool.call(wif: wif, to_address: recipient_address, satoshis: 10_000, server_context: config).content.first.text,
         symbolize_names: true
       )
-      expect(result[:error]).to include('Broadcast failed')
+      expect(result[:error]).to include('rejected by the broadcaster')
     end
   end
 
@@ -254,7 +211,7 @@ RSpec.describe 'BSV::MCP::Tools::BroadcastP2pkh' do
     it 'uses testnet for WhatsOnChain and Arcade' do
       response = tool.call(wif: testnet_wif, to_address: testnet_recipient, satoshis: 10_000, network: 'testnet', server_context: config)
       result = JSON.parse(response.content.first.text, symbolize_names: true)
-      expect(result[:tx_status]).to eq('submitted')
+      expect(result[:tx_status]).to eq('RECEIVED')
     end
   end
 end

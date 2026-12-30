@@ -88,6 +88,8 @@ module BSV
         # Minimum output value to avoid dust rejection.
         DUST_THRESHOLD = 546
 
+        MAX_SERVICE_TEXT = 200
+
         def self.call(wif:, to_address:, satoshis:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
 
@@ -97,7 +99,7 @@ module BSV
 
           woc = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = woc.call(:get_utxos_all, sender_address)
-          return Helpers.error_response("UTXO fetch failed: #{utxo_result.message}") unless utxo_result.http_success?
+          return Helpers.error_response("UTXO fetch failed: #{clean_service_text(utxo_result.message)}") unless utxo_result.http_success?
 
           all_utxos = utxo_result.data.map do |entry|
             BSV::Network::UTXO.new(
@@ -115,25 +117,55 @@ module BSV
 
           tx = build_transaction(selected, satoshis, recipient_hash, private_key)
 
-          arc = build_arc(net_sym, server_context)
-          arc_result = arc.call(:broadcast, tx)
-          return Helpers.error_response("Broadcast failed: #{arc_result.message}") unless arc_result.http_success?
-
-          data = arc_result.data || {}
-          result = {
-            txid: data['txid'], # MCP tool boundary: display-order hex from Arcade response (present on re-submission)
-            tx_status: data['status'],
-            state: data['state'],
-            hex: tx.to_hex
-          }.compact
-
-          Helpers.success_response(result)
-        rescue StandardError => e
-          # Catch broadly so MCP returns a structured error rather than
-          # crashing the tool handler on unexpected exception types
-          # (e.g. NoMethodError on nil WIF input, encoding errors, etc.).
+          broadcast(tx, build_arc(net_sym, server_context), server_context&.arc_api_key)
+        rescue InputChecks::InvalidInput => e
           Helpers.error_response(e.message)
         end
+
+        # Sends +tx+ and reports what became of it. From here on the payment
+        # may have gone out, so every answer carries the txid, and the one
+        # rescue covers the broadcast call alone: a dropped connection or a
+        # timeout is *not known*, not a failure.
+        # @api private
+        def self.broadcast(tx, arc, arc_api_key)
+          txid = tx.txid_hex # MCP tool boundary: display-order hex
+          reply = begin
+            arc.call(:broadcast, tx)
+          rescue StandardError
+            nil
+          end
+
+          outcome = BroadcastOutcome.classify(reply, txid)
+          return Helpers.success_response(txid: txid, tx_status: outcome.tx_status, hex: tx.to_hex) if outcome.kind == :accepted
+
+          Helpers.error_response(failure_message(outcome, txid, arc_api_key), txid: txid, outcome: outcome.kind.to_s)
+        end
+        private_class_method :broadcast
+
+        # @api private
+        def self.failure_message(outcome, txid, arc_api_key)
+          detail = [outcome.reason, clean_service_text(outcome.service_text, arc_api_key)].compact.reject(&:empty?).join(': ')
+          if outcome.kind == :rejected
+            "Transaction #{txid} was rejected by the broadcaster (#{detail})."
+          else
+            "It is not known whether transaction #{txid} was accepted (#{detail}). " \
+              'Look it up by its txid before retrying: a retry can pay twice.'
+          end
+        end
+        private_class_method :failure_message
+
+        # Text from a service is shown only valid, free of control characters
+        # and of the API key, and short. The key goes before the cut, so a
+        # key that straddles it is not left half showing.
+        # @api private
+        def self.clean_service_text(text, secret = nil)
+          return if text.nil?
+
+          cleaned = text.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?').gsub(/[[:cntrl:]]/, ' ')
+          cleaned = cleaned.gsub(secret, '[redacted]') if secret
+          cleaned.length > MAX_SERVICE_TEXT ? "#{cleaned[0, MAX_SERVICE_TEXT]}..." : cleaned
+        end
+        private_class_method :clean_service_text
 
         # Select UTXOs greedily until the total meets or exceeds the target.
         # Returns nil when total funds are insufficient.

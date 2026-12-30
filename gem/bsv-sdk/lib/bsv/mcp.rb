@@ -18,7 +18,8 @@ module BSV
       autoload :FetchUtxos,      'bsv/mcp/tools/fetch_utxos'
       autoload :FetchTx,         'bsv/mcp/tools/fetch_tx'
       autoload :CheckBalance,    'bsv/mcp/tools/check_balance'
-      autoload :BroadcastP2pkh,  'bsv/mcp/tools/broadcast_p2pkh'
+      autoload :BroadcastOutcome, 'bsv/mcp/tools/broadcast_outcome'
+      autoload :BroadcastP2pkh, 'bsv/mcp/tools/broadcast_p2pkh'
     end
   end
 end

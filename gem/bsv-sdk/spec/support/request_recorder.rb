@@ -19,7 +19,8 @@ module RequestRecorder
   class UnexpectedRequest < StandardError; end
 
   # One answer the spec gives. +path+ (a String or Regexp) narrows a route;
-  # +raise_error+ is raised in place of a response.
+  # +body+ may be a callable that takes the request, for a reply that depends
+  # on it; +raise_error+ is raised in place of a response.
   Route = Struct.new(:host, :path, :code, :body, :raise_error, keyword_init: true)
 
   Connection = Struct.new(:recorder, :host, :tls) do
@@ -52,7 +53,8 @@ module RequestRecorder
       raise UnexpectedRequest, "no route for #{host}#{http_request.path}" unless route
       raise route.raise_error if route.raise_error
 
-      fake_http_response(route.code, route.body)
+      body = route.body.respond_to?(:call) ? route.body.call(http_request) : route.body
+      fake_http_response(route.code, body)
     end
 
     private

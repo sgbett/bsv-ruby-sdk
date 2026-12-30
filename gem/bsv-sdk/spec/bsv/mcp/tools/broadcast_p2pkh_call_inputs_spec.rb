@@ -125,7 +125,7 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call' do
   end
 
   it 'pays a testnet address on a testnet call' do
-    testnet_recorder = record_network(coins(100_000), network: 'testnet')
+    testnet_recorder = record_network(coins(100_000), host: broadcast_host_for('testnet'))
     response = pay(10_000, recipient: testnet_address, wif: testnet_wif, network: 'testnet')
 
     expect(response.error?).to be(false)

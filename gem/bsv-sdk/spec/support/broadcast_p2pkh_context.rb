@@ -10,8 +10,7 @@ RSpec.shared_context 'with a broadcast_p2pkh sender' do
   let(:wif) { private_key.to_wif }
   let(:recipient_hash) { BSV::Primitives::Digest.hash160('recipient') }
   let(:recipient_address) { BSV::Primitives::Base58.check_encode(recipient_hash, prefix: "\x00".b) }
-  let(:txid) { 'ab' * 32 }
-  let(:accepted_reply) { { 'txid' => txid, 'status' => 202, 'txStatus' => 'RECEIVED' } }
+  let(:accepted) { accepted_reply }
   let(:woc_host) { 'api.whatsonchain.com' }
   let(:broadcast_host) { broadcast_host_for('mainnet') }
 
@@ -29,10 +28,11 @@ RSpec.shared_context 'with a broadcast_p2pkh sender' do
     end
   end
 
-  def record_network(coin_list, reply: accepted_reply, code: 202, network: 'mainnet')
+  # +raise_error+ is raised by the broadcaster in place of a reply.
+  def record_network(coin_list, reply: accepted, code: 202, host: broadcast_host, raise_error: nil)
     record_requests([
                       { host: woc_host, body: JSON.generate(coin_list) },
-                      { host: broadcast_host_for(network), code: code, body: reply.is_a?(String) ? reply : JSON.generate(reply) }
+                      { host: host, code: code, raise_error: raise_error, body: reply.is_a?(Hash) ? JSON.generate(reply) : reply }
                     ])
   end
 

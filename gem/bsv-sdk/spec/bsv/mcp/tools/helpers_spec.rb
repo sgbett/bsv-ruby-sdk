@@ -60,5 +60,12 @@ RSpec.describe BSV::MCP::Tools::Helpers do
     it 'is marked as an error' do
       expect(wire[:isError]).to be true
     end
+
+    it 'carries further fields beside the message, in the text and as structured content' do
+      detailed = described_class.error_response('it broke', txid: 'ab' * 32, outcome: 'not_known').to_h
+
+      expect(detailed[:structuredContent]).to eq({ error: 'it broke', txid: 'ab' * 32, outcome: 'not_known' })
+      expect(JSON.parse(detailed[:content].first[:text])).to eq(detailed[:structuredContent].transform_keys(&:to_s))
+    end
   end
 end
