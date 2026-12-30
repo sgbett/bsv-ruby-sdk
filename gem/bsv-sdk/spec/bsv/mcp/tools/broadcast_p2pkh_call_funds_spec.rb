@@ -167,16 +167,39 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call funds' do
     end
   end
 
-  describe 'an amount no output can hold' do
-    [2**64, 2**70].each do |amount|
-      it "fails #{amount} as insufficient funds before building anything" do
+  describe 'an amount that cannot exist' do
+    let(:too_much) { BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS + 1 }
+
+    [1, (2**64) - BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS, 10**40].each do |excess|
+      it "fails the maximum plus #{excess} as insufficient funds before building anything, without repeating it" do
+        amount = BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS + excess
         allow(BSV::Transaction::Tx).to receive(:new).and_call_original
         payment = pay_from(100_000, satoshis: amount)
 
         expect_nothing_sent(payment)
         expect(error_text(payment.response)).to include('Insufficient funds')
+        expect(error_text(payment.response)).not_to include(amount.to_s)
         expect(BSV::Transaction::Tx).not_to have_received(:new)
       end
+    end
+
+    it 'puts the maximum in the schema' do
+      amount = described_class.input_schema.to_h[:properties][:satoshis]
+
+      expect(amount).to include(minimum: 1, maximum: 2_100_000_000_000_000)
+    end
+
+    it 'is refused by the server, without a request, and the answer stays short' do
+      recorder = record_network(coins(100_000))
+      server = BSV::MCP::Server.build(config)
+      request = { jsonrpc: '2.0', id: 1, method: 'tools/call',
+                  params: { name: 'broadcast_p2pkh',
+                            arguments: { wif: wif, to_address: recipient_address, satoshis: 10**1_000 } } }
+      answer = server.handle_json(JSON.generate(request))
+
+      expect(recorder.requests).to be_empty
+      expect(answer).not_to include(wif)
+      expect(answer.length).to be < 2_000
     end
   end
 end

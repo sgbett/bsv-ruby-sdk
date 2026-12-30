@@ -90,6 +90,12 @@ RSpec.describe BSV::MCP::Tools::Helpers do
       end
     end
 
+    it 'replaces invisible and direction-changing characters' do
+      text = "pay \u202Eevil\u202C \u200Bnow\uFEFF line\u2028break\u2029end"
+
+      expect(described_class.clean_service_text(text)).to eq('pay  evil   now  line break end')
+    end
+
     it 'shortens long text' do
       expect(described_class.clean_service_text('x' * 1_000).length).to be <= described_class::MAX_SERVICE_TEXT + 3
     end

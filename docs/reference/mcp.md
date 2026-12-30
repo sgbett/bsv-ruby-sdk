@@ -118,7 +118,7 @@ The key is sent to `BSV_ARC_URL` and nowhere else.
 | `rejected` | The broadcaster refused it: an HTTP 4xx other than 408, 409 and 499 (and without a status that says it may be on its way), or a `txStatus` of `REJECTED`, `INVALID` or `MALFORMED` | The broadcaster reported a refusal; correct the cause before retrying |
 | `not_known` | It may have been broadcast: a timeout, a dropped connection, a 5xx, HTTP 408, 409 (ARC's catch-all error) or 499, a 4xx whose body carries an accepted or unsettled `txStatus` or an orphan marker, a reply naming another transaction, a missing or unrecognised `txStatus`, or one that can still change (`DOUBLE_SPEND_ATTEMPTED`, `MINED_IN_STALE_BLOCK`, an orphan status) | Look the transaction up by `txid` (with `fetch_tx` or a block explorer) before retrying: a retry can pay twice |
 
-An error before anything is sent, such as invalid input, has no `txid`. Text from the broadcaster in an error is made valid UTF-8, stripped of control characters and the key, and shortened.
+An error before anything is sent, such as invalid input, has no `txid`. Text from the broadcaster in an error is made valid UTF-8, stripped of control, invisible and direction-changing characters and of the key, and shortened.
 
 ## Example Workflows
 

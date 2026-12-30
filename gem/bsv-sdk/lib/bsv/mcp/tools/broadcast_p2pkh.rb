@@ -54,6 +54,10 @@ module BSV
           Change returns to the sender address.
         DESC
 
+        # 21 million coins, the most that can exist, and so the most one payment
+        # can carry. It also keeps an absurd number out of the arithmetic.
+        MAX_SATOSHIS = 2_100_000_000_000_000
+
         input_schema(
           type: 'object',
           properties: {
@@ -70,7 +74,8 @@ module BSV
             satoshis: {
               type: 'integer',
               description: 'Amount to send in satoshis.',
-              minimum: 1
+              minimum: 1,
+              maximum: MAX_SATOSHIS
             },
             network: {
               type: 'string',
@@ -84,9 +89,6 @@ module BSV
 
         # Minimum output value to avoid dust rejection.
         DUST_THRESHOLD = 546
-
-        # The widest value an output's 8-byte amount field can hold.
-        MAX_OUTPUT_SATOSHIS = (2**64) - 1
 
         # The SDK's default fee model, the one +Tx#fee+ uses.
         FEE_MODEL = BSV::Transaction::FeeModels::SatoshisPerKilobyte.new
@@ -160,7 +162,11 @@ module BSV
 
         # @api private
         def self.insufficient_funds(spendable, satoshis)
-          "Insufficient funds — available: #{spendable.sum(&:satoshis)} satoshis, which cannot cover #{satoshis} satoshis and the fee"
+          available = "Insufficient funds — available: #{spendable.sum(&:satoshis)} satoshis"
+          # An amount out of range is not repeated: it may be millions of digits.
+          return "#{available}, and the amount is more than can exist" if satoshis > MAX_SATOSHIS
+
+          "#{available}, which cannot cover #{satoshis} satoshis and the fee"
         end
         private_class_method :insufficient_funds
 
@@ -176,7 +182,7 @@ module BSV
         # shape that is sent.
         # @api private
         def self.plan_payment(coins, satoshis, recipient_hash, private_key)
-          return if satoshis > MAX_OUTPUT_SATOSHIS
+          return if satoshis > MAX_SATOSHIS
 
           selected = []
           coins.sort_by { |coin| [-coin.satoshis, coin.tx_hash, coin.tx_pos] }.each do |coin|

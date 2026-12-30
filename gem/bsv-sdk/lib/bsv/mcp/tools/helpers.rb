@@ -100,12 +100,18 @@ module BSV
           build_response({ error: message }.merge(details), error: true)
         end
 
+        # Control characters, the invisible and direction-changing ones (Unicode
+        # category Cf, such as a right-to-left override) and the line and
+        # paragraph separators, which would let text read other than as written.
+        INVISIBLE = /[[:cntrl:]\p{Cf}\u2028\u2029]/
+
         # Longest stretch of a service's own text shown in a response.
         MAX_SERVICE_TEXT = 200
 
-        # Text from a service, made safe to show: valid UTF-8, without control
-        # characters or +secret+, and short. The secret goes before the cut, so
-        # one that straddles it is not left half showing.
+        # Text from a service, made safe to show: valid UTF-8, without control,
+        # invisible or direction-changing characters or +secret+, and short.
+        # The secret goes before the cut, so one that straddles it is not left
+        # half showing.
         #
         # @param text [#to_s, nil] what the service said
         # @param secret [String, nil] a value that must not appear, such as an API key
@@ -113,7 +119,7 @@ module BSV
         def self.clean_service_text(text, secret = nil)
           return if text.nil?
 
-          cleaned = utf8(text).gsub(/[[:cntrl:]]/, ' ')
+          cleaned = utf8(text).gsub(INVISIBLE, ' ')
           cleaned = cleaned.gsub(utf8(secret), '[redacted]') if secret && !secret.to_s.empty?
           cleaned.length > MAX_SERVICE_TEXT ? "#{cleaned[0, MAX_SERVICE_TEXT]}..." : cleaned
         end

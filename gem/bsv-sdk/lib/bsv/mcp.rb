@@ -8,6 +8,7 @@ module BSV
     autoload :Server, 'bsv/mcp/server'
     autoload :RepeatedKeys, 'bsv/mcp/strict_server'
     autoload :StrictServer, 'bsv/mcp/strict_server'
+    autoload :StdioParseLineHook, 'bsv/mcp/strict_server'
     autoload :StrictStdioTransport, 'bsv/mcp/strict_server'
 
     module Tools
