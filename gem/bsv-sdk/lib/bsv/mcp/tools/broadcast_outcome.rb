@@ -24,6 +24,18 @@ module BSV
           STUMP_PROCESSING MINED CONFIRMED IMMUTABLE SUCCESS
         ].freeze
 
+        # The +txStatus+ values that are final refusals. ARC's own failure list
+        # (+Protocols::ARC::REJECTED_STATUSES+) is longer, and is left out
+        # here on purpose: its state diagram lets +DOUBLE_SPEND_ATTEMPTED+
+        # become +MINED+, an orphan status become +SEEN_ON_NETWORK+ and a
+        # transaction in a stale block be mined again, so those may yet be
+        # accepted, and calling them rejected could lead a caller to pay twice.
+        REJECTED_STATUSES = %w[REJECTED INVALID MALFORMED].freeze
+
+        # Statuses that are not final, other than an orphan marker, which is
+        # checked separately because it may sit in +extraInfo+ too.
+        UNSETTLED_STATUSES = %w[DOUBLE_SPEND_ATTEMPTED MINED_IN_STALE_BLOCK].freeze
+
         # Read the broadcaster's reply from its HTTP code and +txStatus+ here,
         # in one place, because +Protocols::Arcade+ does not check +txStatus+
         # and +Protocols::ARC+'s message for a rejected 2xx can be "OK".
@@ -52,7 +64,8 @@ module BSV
         # @api private
         def self.classify_status(reply, data)
           tx_status = data['txStatus'].to_s.b.upcase
-          return rejected("txStatus #{tx_status}") if refused_status?(tx_status, data['extraInfo'])
+          return not_known('the status is not final and can still change', "txStatus #{tx_status}") if unsettled?(tx_status, data['extraInfo'])
+          return rejected("txStatus #{tx_status}") if REJECTED_STATUSES.include?(tx_status)
 
           accepted = ACCEPTED_STATUSES.find { |status| status == tx_status }
           return Outcome.new(kind: :accepted, tx_status: accepted, reason: nil, service_text: nil) if accepted && reply.http_success?
@@ -61,15 +74,15 @@ module BSV
         end
         private_class_method :classify_status
 
-        # Matches +Protocols::ARC+: a failure status, or an orphan marker in
-        # either field.
+        # An orphan marker in either field, as +Protocols::ARC+ looks for, or
+        # a status that can still change. It wins over an accepted +txStatus+.
         # @api private
-        def self.refused_status?(tx_status, extra_info)
+        def self.unsettled?(tx_status, extra_info)
           marker = BSV::Network::Protocols::ARC::ORPHAN_MARKER
-          BSV::Network::Protocols::ARC::REJECTED_STATUSES.include?(tx_status) ||
+          UNSETTLED_STATUSES.include?(tx_status) ||
             tx_status.include?(marker) || extra_info.to_s.b.upcase.include?(marker)
         end
-        private_class_method :refused_status?
+        private_class_method :unsettled?
 
         # @api private
         def self.names_another?(named, txid)

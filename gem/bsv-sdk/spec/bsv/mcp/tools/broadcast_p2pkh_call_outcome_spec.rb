@@ -88,18 +88,12 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
           end
         end
 
-        %w[REJECTED DOUBLE_SPEND_ATTEMPTED INVALID MALFORMED MINED_IN_STALE_BLOCK ORPHANED SEEN_IN_ORPHAN_MEMPOOL].each do |status|
+        %w[REJECTED INVALID MALFORMED].each do |status|
           it "reports #{status} in a 2xx reply as rejected, whatever the message says" do
             recorder = network(reply: accepted_reply(tx_status: status, detail: 'OK', title: 'OK'))
 
             expect_error(pay(10_000), 'rejected', recorder)
           end
-        end
-
-        it 'reports an orphan marker in extraInfo as rejected' do
-          recorder = network(reply: accepted_reply(tx_status: 'SEEN_ON_NETWORK', extraInfo: 'parent is an orphan'))
-
-          expect_error(pay(10_000), 'rejected', recorder)
         end
 
         it 'does not say a rejection may have gone out' do
@@ -127,6 +121,26 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
             expect_not_known(response, recorder)
             expect(error_text(response)).not_to include('boom')
           end
+        end
+
+        # ARC lets these change: a double spend can be mined, an orphan can be
+        # seen on the network, a stale block's transaction can be mined again.
+        %w[DOUBLE_SPEND_ATTEMPTED MINED_IN_STALE_BLOCK ORPHANED SEEN_IN_ORPHAN_MEMPOOL].each do |status|
+          it "reports #{status} as not known, saying the status can still change and showing it" do
+            recorder = network(reply: accepted_reply(tx_status: status, detail: 'OK', title: 'OK'))
+            response = pay(10_000)
+
+            expect_not_known(response, recorder)
+            expect(error_text(response)).to include('can still change', status)
+          end
+        end
+
+        it 'reports an orphan marker in extraInfo as not known, even beside an accepted txStatus' do
+          recorder = network(reply: accepted_reply(tx_status: 'SEEN_ON_NETWORK', extraInfo: 'parent is an orphan'))
+          response = pay(10_000)
+
+          expect_not_known(response, recorder)
+          expect(error_text(response)).to include('can still change', 'SEEN_ON_NETWORK')
         end
 
         %w[PENDING_RETRY UNKNOWN SOMETHING_NEW].each do |status|
