@@ -158,7 +158,7 @@ Changes to these areas always get a security review, however small:
 
 ## Conventions
 
-- `Git tier: personal; issue-tracked work goes by PR`
+- `Git tier: personal; every change goes by PR`
 - `Gemfile.lock` is **not committed** (standard for gems; consumers resolve their own dependency tree)
 - Dev dependencies go in `Gemfile`, not in gemspec `add_development_dependency`
 - No `ruby` directive in Gemfile (hard Bundler constraint inappropriate for libraries)
