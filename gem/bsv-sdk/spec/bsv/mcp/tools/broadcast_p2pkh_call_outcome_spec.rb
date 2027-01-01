@@ -269,6 +269,16 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
             expect([response.content.first.text, response.structured_content.to_json].join).not_to include(api_key[0, 12])
           end
 
+          [[422, ''], [202, ''], [202, ' ORPHAN']].each do |code, marker|
+            it "never shows an API key that an HTTP #{code} repeats in txStatus#{marker}, and keeps the status as it was written" do
+              network(code: code, reply: accepted_reply(tx_status: "Seen for #{api_key}#{marker}"))
+              response = pay(10_000)
+
+              expect(response.content.first.text.downcase).not_to include(api_key[0, 12])
+              expect(error_text(response)).to include("Seen for [redacted]#{marker}")
+            end
+          end
+
           it 'never shows the API key when it straddles the cut' do
             network(code: 422, reply: { 'detail' => "#{'x' * (BSV::MCP::Tools::Helpers::MAX_SERVICE_TEXT - 6)}#{api_key}" })
             response = pay(10_000)

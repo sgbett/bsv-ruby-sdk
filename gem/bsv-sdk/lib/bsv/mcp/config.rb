@@ -34,7 +34,8 @@ module BSV
 
       # @raise [Error] when a setting is not usable
       def initialize(network: nil, arc_url: nil, arc_api_key: nil)
-        @network = resolve_network(text(network || ENV.fetch('BSV_NETWORK', nil), 'BSV_NETWORK'))
+        network = ENV.fetch('BSV_NETWORK', nil) if network.nil?
+        @network = resolve_network(text(network, 'BSV_NETWORK'))
         @arc_api_key = resolve_arc_api_key(presence(arc_api_key || ENV.fetch('BSV_ARC_API_KEY', nil), 'BSV_ARC_API_KEY'))
         @arc_url = resolve_arc_url(presence(arc_url || ENV.fetch('BSV_ARC_URL', nil), 'BSV_ARC_URL'), @arc_api_key)
         freeze

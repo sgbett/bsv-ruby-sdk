@@ -72,26 +72,28 @@ module BSV
         # recognised or not, padded or not, means it may be on its way.
         # @api private
         def self.classify_client_error(reply, data, code)
-          tx_status = data['txStatus'].to_s.b.upcase
+          shown_status = data['txStatus'].to_s.b
+          tx_status = shown_status.upcase
           refusing_status = tx_status.empty? || REJECTED_STATUSES.include?(tx_status)
           contradicted = NOT_A_REFUSAL_CODES.include?(code) || orphan_marked?(tx_status, data['extraInfo']) || !refusing_status
           return rejected(reply.message) unless contradicted
 
           not_known("the broadcaster answered HTTP #{code}, which does not clearly refuse the payment",
-                    tx_status.empty? ? reply.message : "txStatus #{tx_status}")
+                    tx_status.empty? ? reply.message : "txStatus #{shown_status}")
         end
         private_class_method :classify_client_error
 
         # @api private
         def self.classify_status(reply, data)
-          tx_status = data['txStatus'].to_s.b.upcase
-          return not_known('the status is not final and can still change', "txStatus #{tx_status}") if unsettled?(tx_status, data['extraInfo'])
+          shown_status = data['txStatus'].to_s.b
+          tx_status = shown_status.upcase
+          return not_known('the status is not final and can still change', "txStatus #{shown_status}") if unsettled?(tx_status, data['extraInfo'])
           return rejected("txStatus #{tx_status}") if REJECTED_STATUSES.include?(tx_status)
 
           accepted = ACCEPTED_STATUSES.find { |status| status == tx_status }
           return Outcome.new(kind: :accepted, tx_status: accepted, reason: nil, service_text: nil) if accepted && reply.http_success?
 
-          not_known('the txStatus is missing or not recognised', tx_status)
+          not_known('the txStatus is missing or not recognised', shown_status)
         end
         private_class_method :classify_status
 

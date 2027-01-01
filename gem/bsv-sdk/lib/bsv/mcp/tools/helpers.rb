@@ -18,7 +18,7 @@ module BSV
         # @raise [ArgumentError] when neither a network nor a context is given,
         #   or the network is anything but 'mainnet' or 'testnet'
         def self.resolve_network_sym(network_arg, server_context)
-          net = network_arg || server_context&.network
+          net = network_arg.nil? ? server_context&.network : network_arg
           raise ArgumentError, 'no network given and no server settings to take one from' if net.nil?
 
           case net
@@ -128,7 +128,7 @@ module BSV
         # Text from a service, made safe to show: valid UTF-8, without control,
         # invisible or direction-changing characters or +secret+, and short.
         # The secret goes before the cut, so one that straddles it is not left
-        # half showing.
+        # half showing, and in any letter case, since a service may change it.
         #
         # @param text [#to_s, nil] what the service said
         # @param secret [String, nil] a value that must not appear, such as an API key
@@ -137,7 +137,7 @@ module BSV
           return if text.nil?
 
           cleaned = utf8(text).gsub(INVISIBLE, ' ')
-          cleaned = cleaned.gsub(utf8(secret), '[redacted]') if secret && !secret.to_s.empty?
+          cleaned = cleaned.gsub(/#{Regexp.escape(utf8(secret))}/i, '[redacted]') if secret && !secret.to_s.empty?
           cleaned.length > MAX_SERVICE_TEXT ? "#{cleaned[0, MAX_SERVICE_TEXT]}..." : cleaned
         end
 

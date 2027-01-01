@@ -18,7 +18,7 @@ RSpec.describe BSV::MCP::Tools::Helpers do
       expect(described_class.resolve_network_sym('testnet', nil)).to eq(:testnet)
     end
 
-    ['main', 'Testnet', 'regtest', '', ' testnet', :testnet, 1].each do |value|
+    ['main', 'Testnet', 'regtest', '', ' testnet', :testnet, 1, false].each do |value|
       it "raises for #{value.inspect}" do
         expect { described_class.resolve_network_sym(value, config) }
           .to raise_error(ArgumentError, "network must be 'mainnet' or 'testnet'")
@@ -104,6 +104,10 @@ RSpec.describe BSV::MCP::Tools::Helpers do
       text = "#{'x' * (described_class::MAX_SERVICE_TEXT - 3)}s3cret-value"
 
       expect(described_class.clean_service_text(text, 's3cret-value')).not_to include('s3c')
+    end
+
+    it 'removes the secret in any letter case, and takes it literally' do
+      expect(described_class.clean_service_text('for K3Y.S3CRET and k3y-s3cret', 'k3y.s3cret')).to eq('for [redacted] and k3y-s3cret')
     end
   end
 end

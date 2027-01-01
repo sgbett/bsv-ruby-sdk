@@ -194,6 +194,12 @@ RSpec.describe BSV::MCP::Config do
     it 'applies the same checks to a keyword' do
       expect { described_class.new(network: 'bogus') }.to raise_error(described_class::Error, /BSV_NETWORK/)
     end
+
+    it 'refuses false as a network instead of taking it as not given' do
+      with_env('BSV_NETWORK' => 'mainnet') do
+        expect { described_class.new(network: false) }.to raise_error(described_class::Error, /BSV_NETWORK/)
+      end
+    end
   end
 
   describe 'immutability' do
