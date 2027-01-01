@@ -2,7 +2,7 @@
 
 source 'https://rubygems.org'
 
-gem 'secp256k1-native', '~> 0.16'
+gem 'secp256k1-native', '~> 0.18'
 
 gemspec path: 'gem/bsv-sdk'
 gemspec path: 'gem/bsv-attest'
