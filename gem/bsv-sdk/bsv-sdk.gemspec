@@ -35,5 +35,5 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency 'base64'
   spec.add_dependency 'mcp', '~> 1.15'
-  spec.add_dependency 'secp256k1-native', '>= 0.16'
+  spec.add_dependency 'secp256k1-native', '>= 0.18'
 end
