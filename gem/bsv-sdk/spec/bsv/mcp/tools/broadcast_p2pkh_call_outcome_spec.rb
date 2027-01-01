@@ -39,7 +39,9 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
 
       def expect_not_known(response, recorder)
         expect_error(response, 'not_known', recorder)
-        expect(error_text(response)).to include('Look it up by its txid before retrying', 'a retry can pay twice')
+        expect(error_text(response)).to include('Look it up by its txid before retrying', 'a retry can pay twice',
+                                                'Not finding it does not prove that it was not sent')
+        expect(response.structured_content).to include(hex: sent_transactions(recorder).first.to_hex)
       end
 
       describe 'accepted' do
@@ -119,12 +121,13 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
         end
 
         [Net::ReadTimeout, Net::OpenTimeout, Net::WriteTimeout, Errno::ECONNRESET, Errno::EPIPE, EOFError, Timeout::Error,
-         RuntimeError].each do |error|
+         RuntimeError, LoadError, SystemStackError].each do |error|
           it "reports #{error} as not known, with the txid" do
             recorder = network(raise_error: error.new('boom'))
             response = pay(10_000)
 
             expect_not_known(response, recorder)
+            expect(error_text(response)).to include("no HTTP reply from the broadcaster: #{error}")
             expect(error_text(response)).not_to include('boom')
           end
         end
@@ -304,7 +307,7 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
       response = pay(10_000)
 
       expect(response.structured_content).to include(outcome: 'not_known')
-      expect(response.structured_content[:error]).to include(response.structured_content[:txid])
+      expect(response.structured_content[:error]).to include(response.structured_content[:txid], 'transport error: timed out')
     end
 
     it 'reports no reply at all as not known' do
@@ -322,7 +325,16 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
     expect(response.error?).to be(true)
     expect(error_text(response)).to be_valid_encoding
     expect(error_text(response)).not_to match(/[[:cntrl:]]/)
+    expect(error_text(response)).to include('UTXO fetch failed (HTTP 502)')
     expect(recorder.requests.map(&:host)).to eq([woc_host])
+  end
+
+  it 'builds the same payment twice from the same coins, so a prompt repeat cannot pay twice' do
+    recorder = record_network(coins(100_000))
+    first, second = Array.new(2) { pay(10_000).structured_content }
+
+    expect(second).to eq(first)
+    expect(broadcasts(recorder).length).to eq(2)
   end
 
   it 'leaves an unexpected failure before sending to mcp, which withholds the detail' do

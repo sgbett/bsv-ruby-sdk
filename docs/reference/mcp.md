@@ -73,16 +73,16 @@ Set `BSV_NETWORK=testnet` to make testnet the default for every tool:
 
 ```json
 {
-"mcpServers": {
-  "bsv-sdk": {
-    "command": "bundle",
-    "args": ["exec", "bsv-mcp"],
-    "cwd": "/path/to/your/project",
-    "env": {
-      "BSV_NETWORK": "testnet"
+  "mcpServers": {
+    "bsv-sdk": {
+      "command": "bundle",
+      "args": ["exec", "bsv-mcp"],
+      "cwd": "/path/to/your/project",
+      "env": {
+        "BSV_NETWORK": "testnet"
+      }
     }
   }
-}
 }
 ```
 
@@ -105,20 +105,22 @@ The key is sent to `BSV_ARC_URL` and nowhere else.
 
 ## `broadcast_p2pkh`
 
-`broadcast_p2pkh` spends real satoshis. It takes `wif`, `to_address`, `satoshis` and an optional `network`, and checks them all before it fetches anything.
+`broadcast_p2pkh` spends real satoshis. It takes `wif`, `to_address`, `satoshis` and an optional `network`, and checks them all before it fetches anything. `satoshis` is a whole number from 1 to 2,100,000,000,000,000.
 
 **Coins and fee.** It fetches the sender's coins from WhatsOnChain and skips any that WhatsOnChain already marks as spent in a pending transaction. It takes the rest largest first, until they cover the amount and the fee for the transaction as built (the SDK's default of 100 satoshis per kilobyte), or reports insufficient funds with nothing sent. Change goes back to the sender's address, unless it is below the dust limit of 546 satoshis, in which case it is left to the fee; change of exactly 546 is kept.
 
 **On success** it returns `txid` (display-order hex), `tx_status` (the broadcaster's status, such as `SEEN_ON_NETWORK`) and `hex` (the raw transaction).
 
-**After sending**, an error carries `txid` and `outcome` in its structured content, and says which of two it is:
+**After sending**, an error carries `txid` and `outcome` in its structured content, and a `not_known` one also carries `hex`. It says which of two it is:
 
 | `outcome` | Means | Next step |
 |-----------|-------|-----------|
 | `rejected` | A `txStatus` of `REJECTED`, `INVALID` or `MALFORMED`, or an HTTP 4xx with no `txStatus`. Never HTTP 408, 409, 499 or a 5xx, nor a reply with an orphan marker or another transaction's ID | The broadcaster reported a refusal; correct the cause before retrying |
-| `not_known` | It may have been broadcast: a timeout, a dropped connection, a 5xx, a 4xx that the rule for `rejected` does not allow, a reply naming another transaction, or a `txStatus` that is missing, unrecognised or can still change | Look the transaction up by `txid` (with `fetch_tx` or a block explorer) before retrying: a retry can pay twice |
+| `not_known` | It may have been broadcast: a timeout, a dropped connection, a 5xx, a 4xx that the rule for `rejected` does not allow, a reply naming another transaction, or a `txStatus` that is missing, unrecognised or can still change | Look the transaction up by `txid` (with `fetch_tx` or a block explorer) before retrying: a retry can pay twice. Not finding it does not prove that it was not sent. Broadcasting the returned `hex` again, by any route, is safe, because it is the same payment |
 
-An error before anything is sent, such as invalid input, has no `txid`. Text from the broadcaster in an error is made valid UTF-8, stripped of control, invisible and direction-changing characters and of the key, and shortened.
+**The same `txid` twice is one payment, not two.** Two calls for the same amount and address build the same transaction while WhatsOnChain's list of coins hasn't changed, so both can succeed though only one payment is made. For the same reason, a `rejected` doesn't settle an earlier `not_known` with the same `txid`: the broadcaster may be refusing the second copy of a payment that went out.
+
+An error the tool returns before anything is sent has no `txid`: invalid input, insufficient funds, or an internal error, such as a dropped connection while fetching the coins. No answer at all, such as a client timeout or a lost connection to the server, is not known: check the sender's address before paying again. Text from the broadcaster in an error is made valid UTF-8, stripped of control, invisible and direction-changing characters and of the key, and shortened.
 
 ## Example Workflows
 

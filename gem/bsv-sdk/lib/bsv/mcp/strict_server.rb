@@ -32,14 +32,14 @@ module BSV
     class StrictServer < ::MCP::Server
       STRAY_NETWORK = 'network belongs inside arguments, not beside them'
 
-      def initialize(tools: [], **options)
+      def initialize(**)
         super
         # The one public hook that sees the params of every tools/list and
         # tools/call, a batched one included, before the tool is resolved.
         tools_list_handler do |params|
           raise ::MCP::Server::RequestHandlerError.new(STRAY_NETWORK, nil, error_type: :invalid_params) if stray_network?(params)
 
-          tools
+          tools.values
         end
       end
 

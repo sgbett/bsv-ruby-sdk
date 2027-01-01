@@ -18,6 +18,10 @@ module BSV
         # +Base58.decode+ is quadratic, so longer input is refused undecoded.
         MAX_LENGTH = 64
 
+        # 21 million coins, the most that can exist, and so the most one payment
+        # can carry.
+        MAX_SATOSHIS = 2_100_000_000_000_000
+
         BASE58_PATTERN = /\A[1-9A-HJ-NP-Za-km-z]+\z/
         ADDRESS_HASH_BYTES = 20
         ADDRESS_VERSIONS = {
@@ -76,6 +80,20 @@ module BSV
           raise InvalidInput, "#{field} is not a valid #{network} P2PKH address or WIF private key" unless key
 
           key.public_key.address(network: network)
+        end
+
+        # JSON Schema counts 1000.0 as an integer, so a whole number of any
+        # numeric type is taken, and returned as an Integer.
+        #
+        # @param value [Object] the amount a client sent
+        # @param field [String] the parameter's name, for the message
+        # @return [Integer]
+        # @raise [InvalidInput] unless +value+ is a whole number of satoshis that can exist
+        def self.satoshis(value, field:)
+          whole = value.is_a?(Numeric) && (1..MAX_SATOSHIS).cover?(value) && value.to_i == value
+          raise InvalidInput, "#{field} is not a whole number from 1 to #{MAX_SATOSHIS}" unless whole
+
+          value.to_i
         end
 
         # @param value [Object] the transaction ID a client sent

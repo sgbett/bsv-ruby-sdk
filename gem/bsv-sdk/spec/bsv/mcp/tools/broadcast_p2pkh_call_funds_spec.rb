@@ -167,28 +167,54 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call funds' do
     end
   end
 
-  describe 'an amount that cannot exist' do
-    let(:too_much) { BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS + 1 }
+  describe 'choosing among many coins' do
+    it 'builds no transaction when a long list of dust falls short' do
+      allow(BSV::Transaction::Tx).to receive(:new).and_call_original
+      payment = pay_from(10_000, *Array.new(200, 1))
 
-    [1, (2**64) - BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS, 10**40].each do |excess|
-      it "fails the maximum plus #{excess} as insufficient funds before building anything, without repeating it" do
-        amount = BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS + excess
-        allow(BSV::Transaction::Tx).to receive(:new).and_call_original
-        payment = pay_from(100_000, satoshis: amount)
+      expect_nothing_sent(payment)
+      expect(BSV::Transaction::Tx).not_to have_received(:new)
+    end
 
-        expect_nothing_sent(payment)
-        expect(error_text(payment.response)).to include('Insufficient funds')
-        expect(error_text(payment.response)).not_to include(amount.to_s)
-        expect(BSV::Transaction::Tx).not_to have_received(:new)
+    it 'builds each input once, however many coins it needs' do
+      allow(BSV::Transaction::P2PKH).to receive(:new).and_call_original
+      tx = pay_from(10_000, *Array.new(40, 16)).tx
+
+      expect(tx.inputs.length).to be > 10
+      expect(BSV::Transaction::P2PKH).to have_received(:new).exactly(tx.inputs.length).times
+    end
+
+    # 253 is where the input count takes three bytes rather than one.
+    [1, 2, 252, 253, 300].product([1, 2]).each do |inputs, outputs|
+      it "prices #{inputs} inputs and #{outputs} outputs as the built transaction would be" do
+        tx = BSV::Transaction::Tx.new
+        inputs.times do |index|
+          input = BSV::Transaction::TransactionInput.new(prev_wtxid: "\x01".b * 32, prev_tx_out_index: index)
+          input.unlocking_script_template = BSV::Transaction::P2PKH.new(private_key)
+          tx.add_input(input)
+        end
+        lock = BSV::Script::Script.p2pkh_lock(sender_hash)
+        outputs.times { tx.add_output(BSV::Transaction::TransactionOutput.new(satoshis: 1, locking_script: lock)) }
+
+        expect(described_class::PaymentShape.new(input_count: inputs, output_count: outputs).estimated_size).to eq(tx.estimated_size)
+      end
+    end
+  end
+
+  describe 'an amount that cannot be paid' do
+    [0, -5, 1.5, '10', nil, Float::NAN, Float::INFINITY, 2_100_000_000_000_001, 2**64, 10**40].each do |amount|
+      it "refuses #{amount.inspect} on a direct call, with no request" do
+        recorder = record_network(coins(2**62))
+
+        expect(error_text(pay(amount))).to eq('satoshis is not a whole number from 1 to 2100000000000000')
+        expect(recorder.requests).to be_empty
       end
     end
 
-    it 'refuses it on a direct call even when a coin is large enough to cover it' do
-      amount = BSV::MCP::Tools::BroadcastP2pkh::MAX_SATOSHIS + 1
-      payment = pay_from(amount + 1_000_000, satoshis: amount)
+    it 'pays a whole number written as a decimal, which the schema allows' do
+      payment = pay_from(100_000, satoshis: 10_000.0)
 
-      expect_nothing_sent(payment)
-      expect(error_text(payment.response)).to include('Insufficient funds')
+      expect(payment.tx.outputs.first.satoshis).to eq(10_000)
     end
 
     it 'puts the maximum in the schema' do

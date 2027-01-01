@@ -49,17 +49,17 @@ module BSV
         # Never raises: it runs after the transaction was sent, when nothing
         # may escape without the txid.
         #
-        # @param reply [BSV::Network::ProtocolResponse, nil] nil when the
-        #   broadcast call raised, as a dropped connection or a timeout does
-        # @param txid [String] display-order hex of the transaction that was sent
+        # @param reply [BSV::Network::ProtocolResponse, nil] one with no HTTP
+        #   code when the connection dropped or timed out
+        # @param dtxid_hex [String] the transaction that was sent
         # @return [Outcome]
-        def self.classify(reply, txid)
-          return not_known('the broadcast call failed or timed out') if reply.nil?
+        def self.classify(reply, dtxid_hex)
+          return not_known('the broadcast call returned nothing') if reply.nil?
 
           data = reply.data.is_a?(Hash) ? reply.data : {}
           code = reply.code.to_i
-          return not_known('the reply named a different transaction') if names_another?(data['txid'], txid)
-          return not_known('no HTTP reply from the broadcaster') if code.zero?
+          return not_known('the reply named a different transaction') if names_another?(data['txid'], dtxid_hex)
+          return not_known('no HTTP reply from the broadcaster', reply.message) if code.zero?
           return classify_client_error(reply, data, code) if (400..499).cover?(code)
           return not_known("the broadcaster answered HTTP #{code}", reply.message) unless (200..299).cover?(code)
 
@@ -111,8 +111,8 @@ module BSV
         private_class_method :orphan_marked?
 
         # @api private
-        def self.names_another?(named, txid)
-          !named.nil? && named.to_s.b.downcase != txid
+        def self.names_another?(named, dtxid_hex)
+          !named.nil? && named.to_s.b.downcase != dtxid_hex
         end
         private_class_method :names_another?
 

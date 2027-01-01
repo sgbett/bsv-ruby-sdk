@@ -35,6 +35,15 @@ RSpec.describe BSV::MCP::Server do
                                     'check_balance', 'broadcast_p2pkh')
     end
 
+    it 'lists and runs a tool added after the server was built' do
+      server.define_tool(name: 'added_later') { MCP::Tool::Response.new([{ type: 'text', text: 'it ran' }]) }
+      listed = server.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+      called = server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'added_later', arguments: {} } })
+
+      expect(listed[:result][:tools].map { |tool| tool[:name] }).to include('added_later', 'broadcast_p2pkh')
+      expect(called[:result][:content].first[:text]).to eq('it ran')
+    end
+
     it 'hands the config to the tools as their context' do
       expect(server.server_context).to be(config)
     end

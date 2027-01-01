@@ -43,20 +43,27 @@ module BSV
           - tx_status: the broadcaster's status (e.g. 'SEEN_ON_NETWORK')
           - hex: the raw transaction hex (plain format, not EF)
 
-          Errors are returned as error responses, not raised, and never repeat
-          the input. Once the transaction has been sent, an error carries txid
-          and outcome in its structured content:
+          An error never repeats the input. Once the transaction has been
+          sent, an error carries txid and outcome in its structured content:
           - outcome 'rejected': the broadcaster refused it
           - outcome 'not_known': it may have been broadcast. Look the
             transaction up by its txid before retrying: a retry can pay twice.
+            Not finding it does not prove that it was not sent. The error also
+            carries hex, and broadcasting that again is safe: it is the same
+            payment.
+
+          An error returned by this tool without a txid, an internal error
+          included, means that nothing was sent. No answer at all, such as a
+          client timeout or a lost connection, is not known: check the
+          sender's address before paying again.
+
+          The same txid twice is one payment, not two: a second call for the
+          same amount and address can build the same transaction. A 'rejected'
+          does not settle an earlier 'not_known' with the same txid.
 
           Fee model: SatoshisPerKilobyte at 100 sat/kB (SDK default).
           Change returns to the sender address.
         DESC
-
-        # 21 million coins, the most that can exist, and so the most one payment
-        # can carry. It also keeps an absurd number out of the arithmetic.
-        MAX_SATOSHIS = 2_100_000_000_000_000
 
         input_schema(
           type: 'object',
@@ -75,7 +82,7 @@ module BSV
               type: 'integer',
               description: 'Amount to send in satoshis.',
               minimum: 1,
-              maximum: MAX_SATOSHIS
+              maximum: InputChecks::MAX_SATOSHIS
             },
             network: {
               type: 'string',
@@ -93,16 +100,31 @@ module BSV
         # The SDK's default fee model, the one +Tx#fee+ uses.
         FEE_MODEL = BSV::Transaction::FeeModels::SatoshisPerKilobyte.new
 
+        # A P2PKH payment known only by its counts, which is all its size
+        # depends on. The fee model can price it without the transaction being
+        # built, so choosing among thousands of coins stays cheap.
+        PaymentShape = Data.define(:input_count, :output_count) do
+          # @return [Integer] the same as +Tx#estimated_size+ for that payment
+          def estimated_size
+            version_and_lock_time = 8
+            input = 32 + 4 + 1 + BSV::Transaction::P2PKH::ESTIMATED_SCRIPT_LENGTH + 4
+            output = 8 + 1 + 25
+            counts = [input_count, output_count].sum { |count| BSV::Transaction::VarInt.encode(count).bytesize }
+            version_and_lock_time + counts + (input * input_count) + (output * output_count)
+          end
+        end
+
         def self.call(wif:, to_address:, satoshis:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
 
           private_key = InputChecks.private_key(wif, net_sym, field: 'wif')
           recipient_hash = InputChecks.address_hash(to_address, net_sym, field: 'to_address')
+          satoshis = InputChecks.satoshis(satoshis, field: 'satoshis')
           sender_address = private_key.public_key.address(network: net_sym)
 
           woc = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = woc.call(:get_utxos_all, sender_address)
-          return Helpers.error_response("UTXO fetch failed: #{Helpers.clean_service_text(utxo_result.message)}") unless utxo_result.http_success?
+          return Helpers.error_response(fetch_failure(utxo_result)) unless utxo_result.http_success?
 
           return Helpers.error_response('No UTXOs found for sender address — the address may have no funds') if utxo_result.data.empty?
 
@@ -124,83 +146,92 @@ module BSV
         # Sends +tx+ and reports what became of it. From here on the payment
         # may have gone out, so every answer carries the txid, and the one
         # rescue covers the broadcast call alone: a dropped connection or a
-        # timeout is *not known*, not a failure.
+        # timeout is *not known*, not a failure. Only the exception's class is
+        # kept, since its message could hold anything.
         # @api private
         def self.broadcast(tx, arc, arc_api_key)
-          txid = tx.txid_hex # MCP tool boundary: display-order hex
+          dtxid_hex = tx.dtxid_hex
+          sent = { txid: dtxid_hex, hex: tx.to_hex } # MCP tool boundary: the client knows it as txid
           reply = begin
             arc.call(:broadcast, tx)
-          rescue StandardError
-            nil
+          rescue StandardError, ScriptError, SystemStackError => e
+            BSV::Network::ProtocolResponse.new(nil, http_success: false, error_message: e.class.name)
           end
 
-          outcome = BroadcastOutcome.classify(reply, txid)
-          return Helpers.success_response(txid: txid, tx_status: outcome.tx_status, hex: tx.to_hex) if outcome.kind == :accepted
+          outcome = BroadcastOutcome.classify(reply, dtxid_hex)
+          return Helpers.success_response(**sent, tx_status: outcome.tx_status) if outcome.kind == :accepted
 
-          Helpers.error_response(failure_message(outcome, txid, arc_api_key), txid: txid, outcome: outcome.kind.to_s)
+          message = failure_message(outcome, dtxid_hex, arc_api_key)
+          return Helpers.error_response(message, outcome: 'rejected', **sent.slice(:txid)) if outcome.kind == :rejected
+
+          Helpers.error_response(message, outcome: 'not_known', **sent)
         end
         private_class_method :broadcast
 
         # @api private
-        def self.failure_message(outcome, txid, arc_api_key)
+        def self.failure_message(outcome, dtxid_hex, arc_api_key)
           detail = [outcome.reason, Helpers.clean_service_text(outcome.service_text, arc_api_key)].compact.reject(&:empty?).join(': ')
-          if outcome.kind == :rejected
-            "Transaction #{txid} was rejected by the broadcaster (#{detail})."
-          else
-            "It is not known whether transaction #{txid} was accepted (#{detail}). " \
-              'Look it up by its txid before retrying: a retry can pay twice.'
-          end
+          return "Transaction #{dtxid_hex} was rejected by the broadcaster (#{detail})." if outcome.kind == :rejected
+
+          "It is not known whether transaction #{dtxid_hex} was accepted (#{detail}). " \
+            'Look it up by its txid before retrying: a retry can pay twice. ' \
+            'Not finding it does not prove that it was not sent. ' \
+            'Broadcasting the returned hex again is safe: it is the same payment.'
         end
         private_class_method :failure_message
 
         # @api private
-        def self.insufficient_funds(spendable, satoshis)
-          available = "Insufficient funds — available: #{spendable.sum(&:satoshis)} satoshis"
-          # An amount out of range is not repeated: it may be millions of digits.
-          return "#{available}, and the amount is more than can exist" if satoshis > MAX_SATOSHIS
+        def self.fetch_failure(result)
+          code = " (HTTP #{result.code})" if result.code
+          "UTXO fetch failed#{code}: #{Helpers.clean_service_text(result.message)}"
+        end
+        private_class_method :fetch_failure
 
-          "#{available}, which cannot cover #{satoshis} satoshis and the fee"
+        # @api private
+        def self.insufficient_funds(spendable, satoshis)
+          "Insufficient funds — available: #{spendable.sum(&:satoshis)} satoshis, " \
+            "which cannot cover #{satoshis} satoshis and the fee"
         end
         private_class_method :insufficient_funds
 
         # Builds the unsigned payment from the largest coins first, adding one
-        # until the coins cover the amount and the fee of the transaction as it
-        # will be built. Returns nil when they never do.
+        # until the coins cover the amount and the fee. Returns nil when they
+        # never do.
         #
-        # The fee comes from the SDK's fee model on that transaction, rather
-        # than +Tx#fee+, which does nothing when there is no change output and
-        # so never checks that the fee is covered. A change output below the
-        # dust threshold is dropped and its satoshis go to the fee, which
-        # shrinks the transaction, so the fee is checked again against the
-        # shape that is sent.
+        # The fee comes from the SDK's fee model, rather than +Tx#fee+, which
+        # does nothing when there is no change output and so never checks that
+        # the fee is covered. A change output below the dust threshold is
+        # dropped and its satoshis go to the fee, which shrinks the
+        # transaction, so the fee is checked again against the shape that is
+        # sent.
         # @api private
         def self.plan_payment(coins, satoshis, recipient_hash, private_key)
-          return if satoshis > MAX_SATOSHIS
+          largest_first = coins.sort_by { |coin| [-coin.satoshis, coin.tx_hash, coin.tx_pos] }
+          surplus = -satoshis
 
-          selected = []
-          coins.sort_by { |coin| [-coin.satoshis, coin.tx_hash, coin.tx_pos] }.each do |coin|
-            selected << coin
-            surplus = selected.sum(&:satoshis) - satoshis
-            next if surplus.negative?
-
-            with_change = assemble(selected, satoshis, recipient_hash, private_key, change: true)
-            change = surplus - FEE_MODEL.compute_fee(with_change)
+          largest_first.each.with_index(1) do |coin, count|
+            surplus += coin.satoshis
+            change = surplus - fee(count, outputs: 2)
             if change >= DUST_THRESHOLD
-              with_change.outputs.last.satoshis = change
-              return with_change
+              return assemble(largest_first.first(count), satoshis, recipient_hash, private_key, change: change)
+            elsif surplus >= fee(count, outputs: 1)
+              return assemble(largest_first.first(count), satoshis, recipient_hash, private_key)
             end
-
-            without_change = assemble(selected, satoshis, recipient_hash, private_key, change: false)
-            return without_change if surplus >= FEE_MODEL.compute_fee(without_change)
           end
           nil
         end
         private_class_method :plan_payment
 
-        # An unsigned transaction spending +coins+ to the recipient, with a
-        # change output of 0 satoshis last when +change+ is true.
         # @api private
-        def self.assemble(coins, satoshis, recipient_hash, private_key, change:)
+        def self.fee(input_count, outputs:)
+          FEE_MODEL.compute_fee(PaymentShape.new(input_count: input_count, output_count: outputs))
+        end
+        private_class_method :fee
+
+        # An unsigned transaction spending +coins+ to the recipient, with
+        # +change+ satoshis, if any, going back to the sender last.
+        # @api private
+        def self.assemble(coins, satoshis, recipient_hash, private_key, change: nil)
           tx = BSV::Transaction::Tx.new
           sender_hash = private_key.public_key.hash160
 
@@ -221,7 +252,7 @@ module BSV
                         ))
           if change
             tx.add_output(BSV::Transaction::TransactionOutput.new(
-                            satoshis: 0, locking_script: BSV::Script::Script.p2pkh_lock(sender_hash), change: true
+                            satoshis: change, locking_script: BSV::Script::Script.p2pkh_lock(sender_hash), change: true
                           ))
           end
           tx

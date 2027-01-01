@@ -60,6 +60,7 @@ module BSV
           Keys are passed as WIF strings and are never persisted by the server.
           broadcast_p2pkh spends real satoshis. When it reports an outcome of not_known,
           look the transaction up by its txid before retrying: a retry can pay twice.
+          Not finding it does not prove that it was not sent.
         INSTRUCTIONS
       end
       private_class_method :server_instructions
