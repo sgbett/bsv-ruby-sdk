@@ -171,7 +171,11 @@ module BSV
         # @api private
         def self.failure_message(outcome, dtxid_hex, arc_api_key)
           detail = [outcome.reason, Helpers.clean_service_text(outcome.service_text, arc_api_key)].compact.reject(&:empty?).join(': ')
-          return "Transaction #{dtxid_hex} was rejected by the broadcaster (#{detail})." if outcome.kind == :rejected
+          if outcome.kind == :rejected
+            return "Transaction #{dtxid_hex} was rejected by the broadcaster (#{detail}). " \
+                   'If an earlier answer for the same txid was not known, this does not settle it: look it up before paying again. ' \
+                   'Not finding it does not prove that it was not sent.'
+          end
 
           "It is not known whether transaction #{dtxid_hex} was accepted (#{detail}). " \
             'Look it up by its txid before retrying: a retry can pay twice. ' \

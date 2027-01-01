@@ -106,6 +106,7 @@ module BSV
 
         uri = parse_uri(url)
         return 'must be an absolute http or https URL with a host' unless uri.is_a?(URI::HTTP) && uri.host.to_s != ''
+        return 'must have a port from 1 to 65535' unless (1..65_535).cover?(uri.port)
         return 'must not contain a login' if uri.userinfo
         return 'must not contain a query or fragment' if uri.query || uri.fragment
         return 'must leave out the /v1 path, which is added for you' if uri.path.match?(%r{/v1/*\z}i)

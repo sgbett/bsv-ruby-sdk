@@ -6,10 +6,10 @@ module BSV
       # What became of a transaction that was sent to a broadcaster.
       #
       # A payment that went out cannot be assumed lost, so the answer is one of
-      # three: +:accepted+, +:rejected+ (the broadcaster refused it, and a
-      # retry is safe) or +:not_known+ (it may well have been broadcast, and a
-      # retry can pay twice). Anything not clearly one of the first two is the
-      # third.
+      # three: +:accepted+, +:rejected+ (the broadcaster refused it this time,
+      # which does not settle an earlier +:not_known+ for the same txid) or
+      # +:not_known+ (it may well have been broadcast, and a retry can pay
+      # twice). Anything not clearly one of the first two is the third.
       module BroadcastOutcome
         # +reason+ is fixed text. +service_text+ is the broadcaster's own
         # words, unchecked: it may be invalid UTF-8 or carry control

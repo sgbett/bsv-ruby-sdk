@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 # What broadcast_p2pkh tells a client once the transaction has been sent. The
-# answers are accepted, rejected (safe to retry) and not known (a retry can pay
-# twice), and a payment that went out never loses its txid on the way.
+# answers are accepted, rejected and not known (a retry can pay twice), and a
+# payment that went out never loses its txid on the way.
 RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
   include_context 'with a broadcast_p2pkh sender'
 
@@ -102,6 +102,15 @@ RSpec.describe BSV::MCP::Tools::BroadcastP2pkh, '.call outcome' do
 
             expect_error(pay(10_000), 'rejected', recorder)
           end
+        end
+
+        it 'says that a rejection does not settle an earlier not known, and gives no hex to send again' do
+          network(code: 422, reply: { 'detail' => 'bad script' })
+          response = pay(10_000)
+
+          expect(error_text(response)).to include('If an earlier answer for the same txid was not known, this does not settle it',
+                                                  'Not finding it does not prove that it was not sent')
+          expect(response.structured_content).not_to have_key(:hex)
         end
 
         it 'does not say a rejection may have gone out' do

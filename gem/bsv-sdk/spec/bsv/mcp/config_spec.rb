@@ -111,6 +111,8 @@ RSpec.describe BSV::MCP::Config do
       'a URL with no host' => ['https:///path', /absolute http or https URL/],
       'another scheme' => ['ftp://arc.example.com', /absolute http or https URL/],
       'text that is not a URL' => ['not a url', /absolute http or https URL/],
+      'port 0' => ['https://arc.example.com:0', /a port from 1 to 65535/],
+      'a port above 65535' => ['https://arc.example.com:65536', /a port from 1 to 65535/],
       'a login' => ['https://user:pass@arc.example.com', /must not contain a login/],
       'an empty password' => ['https://user:@arc.example.com', /must not contain a login/],
       'a query' => ['https://arc.example.com?key=abc', /query or fragment/],
@@ -131,6 +133,12 @@ RSpec.describe BSV::MCP::Config do
 
       it "does not repeat #{description} in the error" do
         expect(config_error(arc_url: url).message).to match(/\ABSV_ARC_URL /).and(satisfy { |m| !m.include?(url) })
+      end
+    end
+
+    ['https://arc.example.com:1', 'https://arc.example.com:65535', 'https://arc.example.com:'].each do |url|
+      it "accepts the port in #{url}" do
+        expect(config_error(arc_url: url)).to be_nil
       end
     end
 
