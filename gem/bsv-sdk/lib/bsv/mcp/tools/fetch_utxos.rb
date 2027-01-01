@@ -6,8 +6,7 @@ module BSV
       # Fetches unspent transaction outputs (UTXOs) for a BSV address using
       # the WhatsOnChain API.
       #
-      # The http_client dependency is injectable for testing — pass a
-      # compatible mock object to +new_woc+.
+      # The address must be a P2PKH address for the call's network.
       class FetchUtxos < ::MCP::Tool
         tool_name 'fetch_utxos'
 
@@ -15,7 +14,9 @@ module BSV
           Fetch unspent transaction outputs (UTXOs) for a BSV address.
 
           Queries the WhatsOnChain API and returns the list of UTXOs available
-          to spend from the given address. Requires network access.
+          to spend from the given address. A coin that WhatsOnChain shows as
+          already spent in a pending transaction is left out. Requires network
+          access.
 
           Parameters:
           - address: a BSV P2PKH address (mainnet starts with '1'; testnet
@@ -28,8 +29,8 @@ module BSV
           - satoshis: value in satoshis
           - height: block height (0 = unconfirmed)
 
-          Note: addresses are network-specific. A mainnet address on testnet
-          (or vice versa) will return no results or an error.
+          Note: addresses are network-specific. One for the other network is
+          refused.
         DESC
 
         input_schema(
@@ -37,7 +38,8 @@ module BSV
           properties: {
             address: {
               type: 'string',
-              description: 'BSV P2PKH address to look up.'
+              description: 'BSV P2PKH address to look up.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             network: {
               type: 'string',
@@ -51,22 +53,18 @@ module BSV
 
         def self.call(address:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
+          InputChecks.address(address, net_sym, field: 'address')
           provider = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = provider.call(:get_utxos_all, address)
 
           unless utxo_result.http_success?
             code = utxo_result.code
-            msg = utxo_result.message
+            msg = Helpers.clean_service_text(utxo_result.message)
             msg = "#{msg} (HTTP #{code})" if code
             return Helpers.error_response(msg)
           end
 
-          utxos = utxo_result.data.map do |entry|
-            BSV::Network::UTXO.new(
-              tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
-              value: entry['value'], height: entry['height']
-            )
-          end
+          utxos = Helpers.spendable_utxos(utxo_result.data)
 
           result = {
             address: address,
@@ -74,10 +72,9 @@ module BSV
             utxos: utxos.map { |u| Helpers.utxo_to_h(u) }
           }
 
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
+          Helpers.success_response(result)
+        rescue InputChecks::InvalidInput => e
+          Helpers.error_response(e.message)
         end
       end
     end

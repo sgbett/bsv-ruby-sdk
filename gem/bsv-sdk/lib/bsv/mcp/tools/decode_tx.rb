@@ -49,14 +49,12 @@ module BSV
         )
 
         def self.call(hex:, **)
+          InputChecks.hex(hex, field: 'hex')
           tx = BSV::Transaction::Tx.from_hex(hex)
           result = Helpers.transaction_to_h(tx)
 
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
-        rescue ArgumentError => e
+          Helpers.success_response(result)
+        rescue InputChecks::InvalidInput, ArgumentError => e
           Helpers.error_response(e.message)
         end
       end

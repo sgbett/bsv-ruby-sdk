@@ -244,9 +244,9 @@ Add to your Claude Code MCP configuration (`.mcp.json`):
 |------|-------------|
 | `generate_key` | Generate a new random BSV keypair |
 | `decode_tx` | Parse and inspect a raw transaction hex |
-| `fetch_utxos` | Fetch UTXOs for an address from WhatsOnChain |
+| `fetch_utxos` | Fetch the spendable UTXOs for an address from WhatsOnChain |
 | `fetch_tx` | Fetch a transaction by txid from WhatsOnChain |
-| `check_balance` | Check the balance of an address or WIF |
+| `check_balance` | Check the spendable balance of an address or WIF |
 | `broadcast_p2pkh` | Build, sign, and broadcast a P2PKH payment |
 
 ### Configuration
@@ -255,11 +255,11 @@ Environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BSV_NETWORK` | `main` | Network: `main` or `test` |
-| `BSV_ARC_URL` | GorillaPool | Custom ARC endpoint URL |
-| `BSV_ARC_API_KEY` | *(none)* | ARC API key — passed as `auth: { bearer: value }` |
+| `BSV_NETWORK` | `mainnet` | `mainnet`, `testnet`, `main` or `test`; anything else, blank included, stops the server |
+| `BSV_ARC_URL` | *(none)* | ARC endpoint for broadcasts on `BSV_NETWORK`, without `/v1`; otherwise the SDK's GorillaPool default is used |
+| `BSV_ARC_API_KEY` | *(none)* | Bearer token, sent only to `BSV_ARC_URL`, which must then be `https` |
 
-See the **[MCP Server Guide](../general/mcp.md)** for full setup instructions, testnet configuration, and example workflows.
+See the **[MCP Server reference](../reference/mcp.md)** for the exact rules, testnet configuration, what `broadcast_p2pkh` returns, and example workflows.
 
 ## What's Next
 
@@ -267,4 +267,4 @@ See the **[MCP Server Guide](../general/mcp.md)** for full setup instructions, t
 - **[Network Examples](../network/examples.md)** — custom providers, failover, protocol DSL
 - **[Transaction Guide](transaction.md)** — building, signing, fee estimation, BEEF
 - **[Getting Started](../guides/getting-started.md)** — key generation, basic transaction construction
-- **[MCP Server Guide](../general/mcp.md)** — using BSV tools from AI assistants
+- **[MCP Server Reference](../reference/mcp.md)** — using BSV tools from AI assistants

@@ -50,12 +50,13 @@ module BSV
 
         def self.call(txid:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
+          InputChecks.dtxid_hex(txid, field: 'txid')
           provider = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           fetch_result = provider.call(:get_tx, txid)
 
           unless fetch_result.http_success?
             code = fetch_result.code
-            msg = fetch_result.message
+            msg = Helpers.clean_service_text(fetch_result.message)
             msg = "#{msg} (HTTP #{code})" if code
             return Helpers.error_response(msg)
           end
@@ -67,11 +68,8 @@ module BSV
             network: net_sym.to_s
           }.merge(Helpers.transaction_to_h(tx))
 
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
-        rescue ArgumentError => e
+          Helpers.success_response(result)
+        rescue InputChecks::InvalidInput => e
           Helpers.error_response(e.message)
         end
       end

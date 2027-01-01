@@ -9,7 +9,7 @@ module FakeHttpResponse
   module_function
 
   def fake_http_response(code, body, content_type: nil)
-    klass = Net::HTTPResponse::CODE_TO_OBJ[code.to_s]
+    klass = Net::HTTPResponse::CODE_TO_OBJ[code.to_s] || Net::HTTPResponse::CODE_CLASS_TO_OBJ[code.to_s[0]]
     raise ArgumentError, "unknown HTTP code: #{code}" unless klass
 
     response = klass.new('1.1', code.to_s, '')

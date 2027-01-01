@@ -128,4 +128,37 @@ RSpec.describe 'BSV::MCP::Tools::DecodeTx' do
       expect(response.structured_content[:txid]).to be_a(String)
     end
   end
+
+  describe '.call with input that is not hex' do
+    def expect_fixed_refusal(input)
+      response = tool.call(hex: input)
+      shown = [response.content.first.text, response.structured_content.to_json].join
+
+      expect(response.error?).to be(true)
+      expect(response.structured_content[:error]).to eq('hex is not hex: it must be an even number of hex digits')
+      expect(input.to_s.scan(/.{8}/).select { |fragment| shown.include?(fragment) }).to be_empty
+    end
+
+    it 'refuses a WIF without repeating it' do
+      expect_fixed_refusal(BSV::Primitives::PrivateKey.from_hex('01' * 32).to_wif)
+    end
+
+    it 'refuses a non-ASCII character' do
+      expect_fixed_refusal("0100000001\u00e9#{'00' * 40}")
+    end
+
+    it 'refuses odd length' do
+      expect_fixed_refusal("#{'ab' * 20}c")
+    end
+
+    it 'refuses text that is not a string' do
+      expect(tool.call(hex: nil).error?).to be(true)
+    end
+
+    it 'still reports a truncated transaction by its lengths' do
+      response = tool.call(hex: '0100000001')
+
+      expect(response.structured_content[:error]).to eq('truncated transaction: need at least 10 bytes, got 5')
+    end
+  end
 end

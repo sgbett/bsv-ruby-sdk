@@ -5,13 +5,13 @@ module BSV
     module Tools
       # Builds, signs, and broadcasts a simple P2PKH payment transaction.
       #
-      # Fetches UTXOs for the sender's address, constructs a transaction
-      # with one payment output and one change output, signs all inputs
-      # with the provided private key, and submits to ARC in Extended
-      # Format (EF/BRC-30).
+      # Checks its input, fetches the sender's coins, builds a transaction
+      # with a payment output and, when it is not dust, a change output,
+      # signs every input and broadcasts it in Extended Format (EF/BRC-30).
       #
       # This is the most complex MCP tool: it orchestrates WIF → PrivateKey
       # → PublicKey → address → UTXO fetch → tx build → sign → broadcast.
+      # See docs/reference/mcp.md for what it returns and how it fails.
       class BroadcastP2pkh < ::MCP::Tool
         tool_name 'broadcast_p2pkh'
 
@@ -22,39 +22,47 @@ module BSV
           and SPENDS REAL SATOSHIS. Use testnet for testing.
 
           The tool:
-          1. Derives the sender address from the WIF private key
-          2. Fetches UTXOs for the sender address via WhatsOnChain
-          3. Selects sufficient UTXOs (greedy: largest first)
-          4. Builds a transaction with a payment output and a change output
+          1. Checks the WIF and the recipient address are for the call's network
+          2. Fetches UTXOs for the sender address via WhatsOnChain, skipping
+             any already spent in a pending transaction
+          3. Selects UTXOs, largest first, until they cover the amount and the fee
+          4. Builds a transaction with a payment output and, if it is at least
+             546 satoshis, a change output; smaller change goes to the fee
           5. Signs all inputs with the WIF key (P2PKH, SIGHASH_ALL|FORKID)
-          6. Submits to ARC in Extended Format (EF/BRC-30)
-          7. Returns txid, status, and the raw hex
+          6. Broadcasts it in Extended Format (EF/BRC-30)
 
           Parameters:
           - wif: sender's private key in WIF format. The key is used only
             for this call and is never stored by the server.
-          - to_address: recipient P2PKH address
+          - to_address: recipient P2PKH address (P2SH is refused)
           - satoshis: amount to send in satoshis (must be > 0)
           - network: 'mainnet' or 'testnet' — overrides the server default
 
           Returns:
-          - txid: the broadcast transaction ID
-          - tx_status: ARC status string (e.g. 'SEEN_ON_NETWORK')
+          - txid: the transaction ID
+          - tx_status: the broadcaster's status (e.g. 'SEEN_ON_NETWORK')
           - hex: the raw transaction hex (plain format, not EF)
 
-          Error conditions (returned as error responses, not raised):
-          - Invalid WIF key
-          - No UTXOs found for sender
-          - Insufficient funds (balance < satoshis + estimated fee)
-          - Change below dust (546 sat): change is absorbed into the fee
-          - ARC broadcast rejection
+          An error never repeats the input. Once the transaction has been
+          sent, an error carries txid and outcome in its structured content:
+          - outcome 'rejected': the broadcaster refused it
+          - outcome 'not_known': it may have been broadcast. Look the
+            transaction up by its txid before retrying: a retry can pay twice.
+            Not finding it does not prove that it was not sent. The error also
+            carries hex, and broadcasting that again is safe: it is the same
+            payment.
 
-          Technical notes:
-          - All inputs have source_satoshis and source_locking_script set,
-            enabling Extended Format (EF/BRC-30) submission to ARC.
-          - Fee model: SatoshisPerKilobyte at 100 sat/kB (SDK default).
-          - Change returns to the sender address.
-          - UTXO selection: greedy descending by value.
+          An error returned by this tool without a txid, an internal error
+          included, means that nothing was sent. No answer at all, such as a
+          client timeout or a lost connection, is not known: check the
+          sender's address before paying again.
+
+          The same txid twice is one payment, not two: a second call for the
+          same amount and address can build the same transaction. A 'rejected'
+          does not settle an earlier 'not_known' with the same txid.
+
+          Fee model: SatoshisPerKilobyte at 100 sat/kB (SDK default).
+          Change returns to the sender address.
         DESC
 
         input_schema(
@@ -62,16 +70,19 @@ module BSV
           properties: {
             wif: {
               type: 'string',
-              description: 'Sender private key in WIF format.'
+              description: 'Sender private key in WIF format.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             to_address: {
               type: 'string',
-              description: 'Recipient P2PKH address.'
+              description: 'Recipient P2PKH address.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             satoshis: {
               type: 'integer',
               description: 'Amount to send in satoshis.',
-              minimum: 1
+              minimum: 1,
+              maximum: InputChecks::MAX_SATOSHIS
             },
             network: {
               type: 'string',
@@ -86,135 +97,183 @@ module BSV
         # Minimum output value to avoid dust rejection.
         DUST_THRESHOLD = 546
 
+        # The SDK's default fee model, the one +Tx#fee+ uses.
+        FEE_MODEL = BSV::Transaction::FeeModels::SatoshisPerKilobyte.new
+
+        # A P2PKH payment known only by its counts, which is all its size
+        # depends on. The fee model can price it without the transaction being
+        # built, so choosing among thousands of coins stays cheap.
+        PaymentShape = Data.define(:input_count, :output_count) do
+          # @return [Integer] the same as +Tx#estimated_size+ for that payment
+          def estimated_size
+            version_and_lock_time = 8
+            input = 32 + 4 + 1 + BSV::Transaction::P2PKH::ESTIMATED_SCRIPT_LENGTH + 4
+            output = 8 + 1 + 25
+            counts = [input_count, output_count].sum { |count| BSV::Transaction::VarInt.encode(count).bytesize }
+            version_and_lock_time + counts + (input * input_count) + (output * output_count)
+          end
+        end
+
         def self.call(wif:, to_address:, satoshis:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
 
-          private_key = BSV::Primitives::PrivateKey.from_wif(wif)
+          private_key = InputChecks.private_key(wif, net_sym, field: 'wif')
+          recipient_hash = InputChecks.address_hash(to_address, net_sym, field: 'to_address')
+          satoshis = InputChecks.satoshis(satoshis, field: 'satoshis')
           sender_address = private_key.public_key.address(network: net_sym)
 
           woc = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = woc.call(:get_utxos_all, sender_address)
-          return Helpers.error_response("UTXO fetch failed: #{utxo_result.message}") unless utxo_result.http_success?
+          return Helpers.error_response(fetch_failure(utxo_result)) unless utxo_result.http_success?
 
-          all_utxos = utxo_result.data.map do |entry|
-            BSV::Network::UTXO.new(
-              tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
-              value: entry['value'], height: entry['height']
-            )
+          return Helpers.error_response('No UTXOs found for sender address — the address may have no funds') if utxo_result.data.empty?
+
+          spendable = Helpers.spendable_utxos(utxo_result.data)
+          if spendable.empty?
+            return Helpers.error_response('No spendable coins — every coin of the sender address is already spent in a pending transaction')
           end
 
-          return Helpers.error_response('No UTXOs found for sender address — the address may have no funds') if all_utxos.empty?
+          tx = plan_payment(spendable, satoshis, recipient_hash, private_key)
+          return Helpers.error_response(insufficient_funds(spendable, satoshis)) if tx.nil?
 
-          # Greedy UTXO selection: sort descending, take until sufficient
-          sorted = all_utxos.sort_by { |u| -u.satoshis }
-          selected = select_utxos(sorted, satoshis)
-          return Helpers.error_response("Insufficient funds — available: #{all_utxos.sum(&:satoshis)} satoshis") if selected.nil?
+          tx.sign_all
 
-          tx = build_transaction(selected, satoshis, to_address, sender_address, private_key)
-
-          arc = build_arc(net_sym, server_context)
-          arc_result = arc.call(:broadcast, tx)
-          return Helpers.error_response("Broadcast failed: #{arc_result.message}") unless arc_result.http_success?
-
-          data = arc_result.data || {}
-          result = {
-            txid: data['txid'], # MCP tool boundary: display-order hex from Arcade response (present on re-submission)
-            tx_status: data['status'],
-            state: data['state'],
-            hex: tx.to_hex
-          }.compact
-
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
-        rescue StandardError => e
-          # Catch broadly so MCP returns a structured error rather than
-          # crashing the tool handler on unexpected exception types
-          # (e.g. NoMethodError on nil WIF input, encoding errors, etc.).
+          broadcast(tx, build_arc(net_sym, server_context), server_context&.arc_api_key)
+        rescue InputChecks::InvalidInput => e
           Helpers.error_response(e.message)
         end
 
-        # Select UTXOs greedily until the total meets or exceeds the target.
-        # Returns nil when total funds are insufficient.
+        # Sends +tx+ and reports what became of it. From here on the payment
+        # may have gone out, so every answer carries the txid, and the one
+        # rescue covers the broadcast call alone: a dropped connection or a
+        # timeout is *not known*, not a failure. Only the exception's class is
+        # kept, since its message could hold anything.
         # @api private
-        def self.select_utxos(sorted_utxos, target_satoshis)
-          selected = []
-          total = 0
-          sorted_utxos.each do |utxo|
-            selected << utxo
-            total += utxo.satoshis
-            break if total >= target_satoshis
+        def self.broadcast(tx, arc, arc_api_key)
+          dtxid_hex = tx.dtxid_hex
+          sent = { txid: dtxid_hex, hex: tx.to_hex } # MCP tool boundary: the client knows it as txid
+          reply = begin
+            arc.call(:broadcast, tx)
+          rescue StandardError, ScriptError, SystemStackError => e
+            BSV::Network::ProtocolResponse.new(nil, http_success: false, error_message: e.class.name)
           end
-          # We may still not have enough — caller checks nil return
-          total >= target_satoshis ? selected : nil
-        end
-        private_class_method :select_utxos
 
-        # Build, fee-compute, and sign the transaction.
+          outcome = BroadcastOutcome.classify(reply, dtxid_hex)
+          return Helpers.success_response(**sent, tx_status: outcome.tx_status) if outcome.kind == :accepted
+
+          message = failure_message(outcome, dtxid_hex, arc_api_key)
+          return Helpers.error_response(message, outcome: 'rejected', **sent.slice(:txid)) if outcome.kind == :rejected
+
+          Helpers.error_response(message, outcome: 'not_known', **sent)
+        end
+        private_class_method :broadcast
+
         # @api private
-        def self.build_transaction(selected_utxos, satoshis, to_address, sender_address, private_key)
+        def self.failure_message(outcome, dtxid_hex, arc_api_key)
+          detail = [outcome.reason, Helpers.clean_service_text(outcome.service_text, arc_api_key)].compact.reject(&:empty?).join(': ')
+          if outcome.kind == :rejected
+            return "Transaction #{dtxid_hex} was rejected by the broadcaster (#{detail}). " \
+                   'If an earlier answer for the same txid was not known, this does not settle it: look it up before paying again. ' \
+                   'Not finding it does not prove that it was not sent.'
+          end
+
+          "It is not known whether transaction #{dtxid_hex} was accepted (#{detail}). " \
+            'Look it up by its txid before retrying: a retry can pay twice. ' \
+            'Not finding it does not prove that it was not sent. ' \
+            'Broadcasting the returned hex again is safe: it is the same payment.'
+        end
+        private_class_method :failure_message
+
+        # @api private
+        def self.fetch_failure(result)
+          code = " (HTTP #{result.code})" if result.code
+          "UTXO fetch failed#{code}: #{Helpers.clean_service_text(result.message)}"
+        end
+        private_class_method :fetch_failure
+
+        # @api private
+        def self.insufficient_funds(spendable, satoshis)
+          "Insufficient funds — available: #{spendable.sum(&:satoshis)} satoshis, " \
+            "which cannot cover #{satoshis} satoshis and the fee"
+        end
+        private_class_method :insufficient_funds
+
+        # Builds the unsigned payment from the largest coins first, adding one
+        # until the coins cover the amount and the fee. Returns nil when they
+        # never do.
+        #
+        # The fee comes from the SDK's fee model, rather than +Tx#fee+, which
+        # does nothing when there is no change output and so never checks that
+        # the fee is covered. A change output below the dust threshold is
+        # dropped and its satoshis go to the fee, which shrinks the
+        # transaction, so the fee is checked again against the shape that is
+        # sent.
+        # @api private
+        def self.plan_payment(coins, satoshis, recipient_hash, private_key)
+          largest_first = coins.sort_by { |coin| [-coin.satoshis, coin.tx_hash, coin.tx_pos] }
+          surplus = -satoshis
+
+          largest_first.each.with_index(1) do |coin, count|
+            surplus += coin.satoshis
+            change = surplus - fee(count, outputs: 2)
+            if change >= DUST_THRESHOLD
+              return assemble(largest_first.first(count), satoshis, recipient_hash, private_key, change: change)
+            elsif surplus >= fee(count, outputs: 1)
+              return assemble(largest_first.first(count), satoshis, recipient_hash, private_key)
+            end
+          end
+          nil
+        end
+        private_class_method :plan_payment
+
+        # @api private
+        def self.fee(input_count, outputs:)
+          FEE_MODEL.compute_fee(PaymentShape.new(input_count: input_count, output_count: outputs))
+        end
+        private_class_method :fee
+
+        # An unsigned transaction spending +coins+ to the recipient, with
+        # +change+ satoshis, if any, going back to the sender last.
+        # @api private
+        def self.assemble(coins, satoshis, recipient_hash, private_key, change: nil)
           tx = BSV::Transaction::Tx.new
+          sender_hash = private_key.public_key.hash160
 
           # Wire inputs with EF metadata (source_satoshis + source_locking_script)
-          selected_utxos.each do |utxo|
-            locking_script = p2pkh_lock_for(sender_address)
+          coins.each do |coin|
             input = BSV::Transaction::TransactionInput.new(
-              prev_wtxid: BSV::Transaction::TransactionInput.wtxid_from_hex(utxo.tx_hash),
-              prev_tx_out_index: utxo.tx_pos
+              prev_wtxid: BSV::Transaction::TransactionInput.wtxid_from_hex(coin.tx_hash),
+              prev_tx_out_index: coin.tx_pos
             )
-            input.source_satoshis = utxo.satoshis
-            input.source_locking_script = locking_script
+            input.source_satoshis = coin.satoshis
+            input.source_locking_script = BSV::Script::Script.p2pkh_lock(sender_hash)
             input.unlocking_script_template = BSV::Transaction::P2PKH.new(private_key)
             tx.add_input(input)
           end
 
-          # Payment output
           tx.add_output(BSV::Transaction::TransactionOutput.new(
-                          satoshis: satoshis,
-                          locking_script: p2pkh_lock_for(to_address)
+                          satoshis: satoshis, locking_script: BSV::Script::Script.p2pkh_lock(recipient_hash)
                         ))
-
-          # Change output (marked as change so tx.fee distributes into it)
-          tx.add_output(BSV::Transaction::TransactionOutput.new(
-                          satoshis: 0,
-                          locking_script: p2pkh_lock_for(sender_address),
-                          change: true
-                        ))
-
-          # Compute fee and distribute change; removes change output when dust
-          tx.fee
-
-          # Guard: if total outputs exceed inputs the transaction is invalid
-          if tx.total_output_satoshis > tx.total_input_satoshis
-            raise ArgumentError,
-                  "Insufficient funds: inputs #{tx.total_input_satoshis} sat, " \
-                  "outputs #{tx.total_output_satoshis} sat (including fee)"
+          if change
+            tx.add_output(BSV::Transaction::TransactionOutput.new(
+                            satoshis: change, locking_script: BSV::Script::Script.p2pkh_lock(sender_hash), change: true
+                          ))
           end
-
-          # Sign all inputs via their P2PKH templates
-          tx.sign_all
-
           tx
         end
-        private_class_method :build_transaction
+        private_class_method :assemble
 
-        # Build a P2PKH locking script for the given address.
-        # @api private
-        def self.p2pkh_lock_for(address)
-          hash160 = BSV::Primitives::Base58.check_decode(address)[1..]
-          BSV::Script::Script.p2pkh_lock(hash160)
-        end
-        private_class_method :p2pkh_lock_for
-
-        # Build an ARC protocol instance using server config when available.
+        # Chooses the broadcaster, and is the only place that hands out the
+        # API key: the +BSV_ARC_URL+ endpoint, for a call on +BSV_NETWORK+,
+        # gets it. Any other call goes to the GorillaPool default for its
+        # network, which takes no key and must never see one.
         # @api private
         def self.build_arc(net_sym, server_context)
-          testnet = net_sym == :testnet
-          opts = {}
-          opts[:api_key] = server_context[:arc_api_key] if server_context.is_a?(Hash) && server_context[:arc_api_key]
-          provider = BSV::Network::Providers::GorillaPool.default(testnet: testnet, **opts)
-          provider.protocol_for(:broadcast)
+          if server_context&.arc_url && net_sym.to_s == server_context.network
+            return BSV::Network::Protocols::ARC.new(base_url: server_context.arc_url, api_key: server_context.arc_api_key)
+          end
+
+          BSV::Network::Providers::GorillaPool.default(testnet: net_sym == :testnet).protocol_for(:broadcast)
         end
         private_class_method :build_arc
       end

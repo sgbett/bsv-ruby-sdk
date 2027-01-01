@@ -7,8 +7,8 @@ module BSV
       # or WIF private key, along with the individual UTXOs.
       #
       # Accepts either a WIF-encoded private key (from which the address is
-      # derived) or a plain P2PKH address string. The tool auto-detects the
-      # input type via a try/rescue on +PrivateKey.from_wif+.
+      # derived) or a plain P2PKH address string, for the call's network.
+      # Anything else is refused before WhatsOnChain is contacted.
       class CheckBalance < ::MCP::Tool
         tool_name 'check_balance'
 
@@ -27,16 +27,17 @@ module BSV
 
           Returns:
           - address: the resolved P2PKH address
-          - balance_satoshis: total balance across all UTXOs
-          - utxo_count: number of unspent outputs
+          - balance_satoshis: total balance across the spendable UTXOs
+          - utxo_count: number of spendable outputs
           - utxos: array of { tx_hash, tx_pos, satoshis, height } objects
 
-          Note: balance is the sum of all UTXOs; it does not distinguish
-          confirmed from unconfirmed. A height of 0 indicates an unconfirmed
-          (mempool) UTXO.
+          Note: a coin that WhatsOnChain shows as already spent in a pending
+          transaction is left out of the list, the count and the balance.
+          The balance does not distinguish confirmed from unconfirmed. A
+          height of 0 indicates an unconfirmed (mempool) UTXO.
 
-          Note: addresses are network-specific. A mainnet address queried
-          against testnet (or vice versa) will return no results or an error.
+          Note: addresses and keys are network-specific. One for the other
+          network is refused.
         DESC
 
         input_schema(
@@ -44,7 +45,8 @@ module BSV
           properties: {
             address_or_wif: {
               type: 'string',
-              description: 'BSV P2PKH address or WIF private key to check.'
+              description: 'BSV P2PKH address or WIF private key to check.',
+              maxLength: InputChecks::MAX_LENGTH
             },
             network: {
               type: 'string',
@@ -58,24 +60,19 @@ module BSV
 
         def self.call(address_or_wif:, network: nil, server_context: nil)
           net_sym = Helpers.resolve_network_sym(network, server_context)
-          address = resolve_address(address_or_wif, net_sym)
+          address = InputChecks.address_or_wif(address_or_wif, net_sym, field: 'address_or_wif')
 
           provider = BSV::Network::Providers::WhatsOnChain.default(network: net_sym)
           utxo_result = provider.call(:get_utxos_all, address)
 
           unless utxo_result.http_success?
             code = utxo_result.code
-            msg = utxo_result.message
+            msg = Helpers.clean_service_text(utxo_result.message)
             msg = "#{msg} (HTTP #{code})" if code
             return Helpers.error_response(msg)
           end
 
-          utxos = utxo_result.data.map do |entry|
-            BSV::Network::UTXO.new(
-              tx_hash: entry['tx_hash'], tx_pos: entry['tx_pos'],
-              value: entry['value'], height: entry['height']
-            )
-          end
+          utxos = Helpers.spendable_utxos(utxo_result.data)
 
           balance = utxos.sum(&:satoshis)
           result = {
@@ -86,23 +83,10 @@ module BSV
             utxos: utxos.map { |u| Helpers.utxo_to_h(u) }
           }
 
-          ::MCP::Tool::Response.new(
-            [::MCP::Content::Text.new(result.to_json)],
-            structured_content: result
-          )
-        rescue ArgumentError => e
+          Helpers.success_response(result)
+        rescue InputChecks::InvalidInput => e
           Helpers.error_response(e.message)
         end
-
-        # Resolve a WIF key or address string to a P2PKH address.
-        # @api private
-        def self.resolve_address(address_or_wif, net_sym)
-          key = BSV::Primitives::PrivateKey.from_wif(address_or_wif)
-          key.public_key.address(network: net_sym)
-        rescue ArgumentError
-          address_or_wif
-        end
-        private_class_method :resolve_address
       end
     end
   end
